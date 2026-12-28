@@ -61,29 +61,30 @@ internal fun LocalScreen(
     section: Int,
     onSectionChange: (Int) -> Unit,
 ) {
-    if (!state.permissionGranted) {
-        Column(
-            Modifier.fillMaxSize().padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TermText("Дай доступ к аудиофайлам, чтобы открыть локальную медиатеку.", Term.yellow, fontSize = 13, maxLines = 3)
-            TermButton("Дать доступ", grantAudio)
-        }
-        return
-    }
-
+    val selected = section.coerceIn(0, 1)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TermSubTabs(
             items = listOf("F1 треки", "F7 импорт"),
-            selected = section.coerceIn(0, 1),
+            selected = selected,
             activeColor = Term.cyan,
             onSelect = onSectionChange,
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (section == 1) {
-                ImportScreen(model, playback)
-            } else {
-                LocalTracksPane(state, model, playback)
+            when {
+                selected == 1 -> ImportScreen(model, playback)
+                !state.permissionGranted -> Column(
+                    Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TermText(
+                        "Дай доступ к аудиофайлам, чтобы открыть локальную медиатеку.",
+                        Term.yellow,
+                        fontSize = 13,
+                        maxLines = 3,
+                    )
+                    TermButton("Дать доступ", grantAudio)
+                }
+                else -> LocalTracksPane(state, model, playback)
             }
         }
     }
