@@ -78,7 +78,7 @@ internal fun CatalogScreen(
     }
     val signedIn = provider in account.signedIn
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TermSubTabs(
             items = tabs,
             selected = state.section.coerceIn(0, tabs.lastIndex),
@@ -98,7 +98,7 @@ internal fun CatalogScreen(
             },
         )
         if (signedIn) {
-            TermText("Аккаунт: подключён", Term.green, Modifier.padding(horizontal = 4.dp), fontSize = 12)
+            TermText("Аккаунт: подключён", Term.green, Modifier.padding(horizontal = 4.dp, vertical = 2.dp), fontSize = 12)
         } else {
             Row(
                 Modifier.fillMaxWidth(),
@@ -174,7 +174,7 @@ internal fun RadioScreen(model: MainViewModel) {
     val stations by model.mobile.stations.collectAsStateWithLifecycle()
     val playback by model.player.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TermButton("+ станция", { adding = true }, primary = true)
         }
@@ -215,7 +215,7 @@ internal fun RadioScreen(model: MainViewModel) {
                 TermButton("Отмена", { adding = false }, modifier = Modifier.weight(1f))
             },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TermField(value = name, onValueChange = { name = it }, label = "Название")
                 TermField(value = link, onValueChange = { link = it }, label = "HTTPS-поток")
                 error?.let { TermText(it, Term.yellow, fontSize = 12, maxLines = 2) }
