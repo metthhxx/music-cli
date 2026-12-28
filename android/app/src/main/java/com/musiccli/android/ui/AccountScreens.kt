@@ -2,6 +2,7 @@ package com.musiccli.android.ui
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -45,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musiccli.android.AccountsState
+import com.musiccli.android.AppTheme
 import com.musiccli.android.BuildConfig
 import com.musiccli.android.MainViewModel
 import com.musiccli.android.MobileFeatures
@@ -168,6 +170,23 @@ internal fun SettingsScreen(
             }
         }
         item { SectionTitle("Оформление") }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Тема · ${preferences.theme.label}",
+                right = "›",
+                onClick = { mobile.setTheme(preferences.theme.next()) },
+            )
+        }
+        if (preferences.theme == AppTheme.Dynamic && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            item {
+                TermInfo(
+                    "Динамическая тема требует Android 12+ — используется терминальная.",
+                    Term.dim,
+                    Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
         item {
             TermRow(
                 prefix = "  ",
