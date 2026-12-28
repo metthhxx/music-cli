@@ -1,7 +1,6 @@
 package com.musiccli.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +25,7 @@ import com.musiccli.android.accounts.AccountProvider
 import com.musiccli.android.ui.term.Term
 import com.musiccli.android.ui.term.TermButton
 import com.musiccli.android.ui.term.TermDialog
+import com.musiccli.android.ui.term.TermField
 import com.musiccli.android.ui.term.TermRow
 import com.musiccli.android.ui.term.TermSearchLine
 import com.musiccli.android.ui.term.TermSubTabs
@@ -78,7 +78,7 @@ internal fun CatalogScreen(
     }
     val signedIn = provider in account.signedIn
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TermSubTabs(
             items = tabs,
             selected = state.section.coerceIn(0, tabs.lastIndex),
@@ -98,7 +98,7 @@ internal fun CatalogScreen(
             },
         )
         if (signedIn) {
-            TermText("Аккаунт: подключён", Term.green, fontSize = 12)
+            TermText("Аккаунт: подключён", Term.green, Modifier.padding(horizontal = 4.dp), fontSize = 12)
         } else {
             Row(
                 Modifier.fillMaxWidth(),
@@ -107,29 +107,28 @@ internal fun CatalogScreen(
             ) {
                 TermText("Не выполнен вход", Term.muted, Modifier.weight(1f), fontSize = 12)
                 TermButton(
-                    "Л войти",
+                    "Войти",
                     { openSignIn(provider) },
                     color = accent,
                     enabled = account.busy == null,
+                    primary = true,
                 )
             }
         }
         state.openPlaylistTitle?.let { title ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .termClickable { mobile.loadCatalog(CatalogAction.Playlists) }
-                    .padding(vertical = 6.dp),
-            ) {
-                TermText("← $title", Term.cyan, fontSize = 12)
-            }
+            TermButton(
+                "← $title",
+                { mobile.loadCatalog(CatalogAction.Playlists) },
+                color = Term.cyan,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         when {
-            state.loading -> TermText("загрузка…", Term.muted, Modifier.padding(8.dp), fontSize = 12)
+            state.loading -> TermText("загрузка…", Term.muted, Modifier.padding(12.dp), fontSize = 12)
             state.error != null -> TermText(
                 state.error.orEmpty(),
                 Term.yellow,
-                Modifier.padding(8.dp),
+                Modifier.padding(12.dp),
                 fontSize = 13,
                 maxLines = 3,
             )
@@ -175,9 +174,9 @@ internal fun RadioScreen(model: MainViewModel) {
     val stations by model.mobile.stations.collectAsStateWithLifecycle()
     val playback by model.player.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TermButton("+ станция", { adding = true })
+            TermButton("+ станция", { adding = true }, primary = true)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(stations, key = { _, station -> station.url }) { index, station ->
@@ -198,26 +197,28 @@ internal fun RadioScreen(model: MainViewModel) {
         var name by remember { mutableStateOf("") }
         var link by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
-        TermDialog(title = "Своя радиостанция", onDismiss = { adding = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val save = {
+            error = model.mobile.addStation(name, link)
+            if (error == null) adding = false
+        }
+        TermDialog(
+            title = "Своя радиостанция",
+            onDismiss = { adding = false },
+            buttons = {
+                TermButton(
+                    "Сохранить",
+                    save,
+                    enabled = name.isNotBlank() && link.isNotBlank(),
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                )
+                TermButton("Отмена", { adding = false }, modifier = Modifier.weight(1f))
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TermField(value = name, onValueChange = { name = it }, label = "Название")
                 TermField(value = link, onValueChange = { link = it }, label = "HTTPS-поток")
                 error?.let { TermText(it, Term.yellow, fontSize = 12, maxLines = 2) }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TermButton(
-                        "Сохранить",
-                        {
-                            error = model.mobile.addStation(name, link)
-                            if (error == null) adding = false
-                        },
-                        enabled = name.isNotBlank() && link.isNotBlank(),
-                    )
-                    TermButton("Отмена", { adding = false }, color = Term.muted)
-                }
             }
         }
     }
