@@ -1,8 +1,10 @@
 package com.musiccli.android.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,133 +13,180 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import coil.compose.AsyncImage
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musiccli.android.LibraryState
 import com.musiccli.android.MainViewModel
 import com.musiccli.android.SearchState
+import com.musiccli.android.playback.PlaybackState
 import com.musiccli.android.playback.toQueueTrack
+import com.musiccli.android.ui.player.formatPlayerTime
+import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermButton
+import com.musiccli.android.ui.term.TermDialog
+import com.musiccli.android.ui.term.TermMono
+import com.musiccli.android.ui.term.TermProgressText
+import com.musiccli.android.ui.term.TermRow
+import com.musiccli.android.ui.term.TermSearchLine
+import com.musiccli.android.ui.term.TermSubTabs
+
+internal fun durationLabel(durationMs: Long?): String =
+    durationMs?.let(::formatPlayerTime) ?: "--:--"
+
+internal fun trackLine(artist: String, title: String): String =
+    listOf(artist.trim(), title.trim()).filter { it.isNotEmpty() }.joinToString(" — ").ifEmpty { "Без названия" }
 
 @Composable
 internal fun LocalScreen(
     state: LibraryState,
     model: MainViewModel,
-    connected: Boolean,
+    playback: PlaybackState,
     grantAudio: () -> Unit,
+    section: Int,
+    onSectionChange: (Int) -> Unit,
 ) {
     if (!state.permissionGranted) {
-        StatusPanel("Дай доступ к аудиофайлам, чтобы открыть локальную медиатеку.", TerminalAmber) {
-            TerminalButton("Дать доступ", grantAudio)
+        Column(
+            Modifier.fillMaxSize().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TermText("Дай доступ к аудиофайлам, чтобы открыть локальную медиатеку.", Term.yellow, fontSize = 13, maxLines = 3)
+            TermButton("Дать доступ", grantAudio)
         }
         return
     }
 
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TermSubTabs(
+            items = listOf("F1 треки", "F7 импорт"),
+            selected = section.coerceIn(0, 1),
+            activeColor = Term.cyan,
+            onSelect = onSectionChange,
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (section == 1) {
+                ImportScreen(model, playback)
+            } else {
+                LocalTracksPane(state, model, playback)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalTracksPane(state: LibraryState, model: MainViewModel, playback: PlaybackState) {
+    val focus = LocalFocusManager.current
     var choosingFolder by remember { mutableStateOf(false) }
     val tracks = remember(state.tracks, state.query, state.folder) {
         val query = state.query.trim()
         state.tracks.filter { track ->
             (state.folder == null || track.folder == state.folder) &&
-                (track.title.contains(query, ignoreCase = true) || track.artist.contains(query, ignoreCase = true) ||
+                (track.title.contains(query, ignoreCase = true) ||
+                    track.artist.contains(query, ignoreCase = true) ||
                     track.album?.contains(query, ignoreCase = true) == true)
         }
     }
-    val focus = LocalFocusManager.current
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SearchField(state.query, model::setLocalQuery, "Фильтр треков", focus)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TerminalButton(
-                state.folder ?: "Все папки",
-                { choosingFolder = true },
-                modifier = Modifier.weight(1f),
-                enabled = state.tracks.isNotEmpty(),
-                color = TerminalCyan,
-            )
-            TerminalButton("Обновить", model::reloadLibrary, enabled = !state.loading)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TermSearchLine(
+            value = state.query,
+            onValueChange = model::setLocalQuery,
+            placeholder = "фильтр треков",
+            onSubmit = { focus.clearFocus() },
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .termClickable { choosingFolder = true }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                TermText("папка: ${state.folder ?: "все"}", Term.cyan, fontSize = 12)
+            }
+            TermButton("Обновить", model::reloadLibrary, enabled = !state.loading)
         }
         when {
-            state.loading -> LoadingIndicator("Читаю медиатеку…")
-            state.error != null -> StatusPanel(state.error, TerminalAmber) {
-                TerminalButton("Повторить", model::reloadLibrary)
-            }
-            state.tracks.isEmpty() -> StatusPanel("Android пока не нашёл аудиофайлы.")
-            tracks.isEmpty() -> StatusPanel("По этому фильтру ничего не найдено.")
-            else -> LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            state.loading -> TermText("сканируем папку с музыкой...", Term.muted, Modifier.padding(8.dp), fontSize = 12)
+            state.error != null -> Column(
+                Modifier.padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                TermText(state.error.orEmpty(), Term.yellow, fontSize = 13, maxLines = 3)
+                TermButton("Повторить", model::reloadLibrary)
+            }
+            state.tracks.isEmpty() -> TermText(
+                "треков не найдено · нажми o → c чтобы выбрать папку",
+                Term.dim,
+                Modifier.padding(8.dp),
+                fontSize = 12,
+                maxLines = 2,
+            )
+            tracks.isEmpty() -> TermText("ничего не найдено", Term.dim, Modifier.padding(8.dp), fontSize = 12)
+            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 itemsIndexed(tracks, key = { _, track -> track.uri.toString() }) { index, track ->
-                    TrackRow(
-                        track.title, track.artist, track.album, track.artwork, track.durationMs, track.format, connected,
-                    ) {
-                        focus.clearFocus()
-                        model.player.playQueue(tracks.map { it.toQueueTrack() }, index)
-                    }
+                    val playing = playback.current?.let { it.source == "LOCAL" && it.uri == track.uri } == true
+                    TermRow(
+                        prefix = if (playing) "▶ " else "  ",
+                        label = trackLine(track.artist, track.title),
+                        right = durationLabel(track.durationMs),
+                        playing = playing,
+                        onClick = {
+                            focus.clearFocus()
+                            model.player.playQueue(tracks.map { it.toQueueTrack() }, index)
+                        },
+                    )
                 }
             }
         }
     }
 
     if (choosingFolder) {
-        val folders = remember(state.tracks) { state.tracks.map { it.folder }.distinct().sorted() }
-        FolderDialog(folders, state.folder, dismiss = { choosingFolder = false }) {
-            model.selectFolder(it)
-            choosingFolder = false
+        val folders = remember(state.tracks) {
+            state.tracks.groupingBy { it.folder }.eachCount().toList()
+                .sortedBy { it.first.lowercase() }
         }
-    }
-}
-
-@Composable
-private fun FolderDialog(
-    folders: List<String>,
-    selected: String?,
-    dismiss: () -> Unit,
-    select: (String?) -> Unit,
-) {
-    Dialog(onDismissRequest = dismiss) {
-        Column(
-            Modifier.fillMaxWidth().background(TerminalSurface)
-                .border(1.dp, TerminalBorder).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Папки", color = TerminalCyan, style = MaterialTheme.typography.titleMedium)
-            LazyColumn(
-                Modifier.heightIn(max = 380.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                item {
-                    TerminalButton(
-                        "Все папки", { select(null) }, Modifier.fillMaxWidth(),
-                        color = if (selected == null) TerminalGreen else TerminalText,
-                    )
-                }
-                items(folders, key = { it }) { folder ->
-                    TerminalButton(
-                        folder, { select(folder) }, Modifier.fillMaxWidth(),
-                        color = if (folder == selected) TerminalGreen else TerminalText,
+        TermDialog(title = "Папки", onDismiss = { choosingFolder = false }, border = Term.border) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TermRow(
+                    prefix = if (state.folder == null) "▸ " else "  ",
+                    label = "все папки",
+                    right = "${state.tracks.size} тр.",
+                    selected = state.folder == null,
+                    onClick = {
+                        model.selectFolder(null)
+                        choosingFolder = false
+                    },
+                )
+                for ((folder, count) in folders) {
+                    TermRow(
+                        prefix = if (state.folder == folder) "▸ " else "  ",
+                        label = folder,
+                        right = "$count тр.",
+                        selected = state.folder == folder,
+                        onClick = {
+                            model.selectFolder(folder)
+                            choosingFolder = false
+                        },
                     )
                 }
             }
@@ -146,42 +195,45 @@ private fun FolderDialog(
 }
 
 @Composable
-internal fun YouTubeScreen(state: SearchState, model: MainViewModel, connected: Boolean) {
+internal fun YouTubeScreen(state: SearchState, model: MainViewModel, playback: PlaybackState) {
     val focus = LocalFocusManager.current
-    val submit = {
-        focus.clearFocus()
-        model.submitYtmSearch()
-    }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SearchField(
-                state.query, model::setYtmQuery, "Поиск YouTube Music", focus,
-                modifier = Modifier.weight(1f), submit = submit,
-            )
-            TerminalButton("Найти", submit, enabled = state.query.isNotBlank())
-        }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TermSearchLine(
+            value = state.query,
+            onValueChange = model::setYtmQuery,
+            placeholder = "поиск YouTube Music",
+            onSubmit = {
+                focus.clearFocus()
+                model.submitYtmSearch()
+            },
+        )
         when {
-            state.loading -> LoadingIndicator("Ищу треки…")
-            state.error != null -> StatusPanel(state.error, TerminalAmber) {
-                TerminalButton("Повторить", { state.submittedQuery?.let(model::submitYtmSearch) })
-            }
-            state.submittedQuery == null -> StatusPanel("Введи название трека или имя исполнителя.")
-            state.tracks.isEmpty() -> StatusPanel("Ничего не найдено.")
-            else -> LazyColumn(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            state.loading -> TermText("загрузка…", Term.muted, Modifier.padding(8.dp), fontSize = 12)
+            state.error != null -> Column(
+                Modifier.padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                TermText(state.error.orEmpty(), Term.yellow, fontSize = 13, maxLines = 3)
+                state.submittedQuery?.let { query ->
+                    TermButton("Повторить", { model.submitYtmSearch(query) })
+                }
+            }
+            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 itemsIndexed(state.tracks, key = { _, track -> track.videoId }) { index, track ->
-                    TrackRow(
-                        track.title, track.artist, track.album, track.thumbnailUrl, track.durationMs, "YTM", connected,
-                    ) {
-                        focus.clearFocus()
-                        model.player.playQueue(state.tracks.map { it.toQueueTrack() }, index)
-                    }
+                    val playing = playback.current?.let {
+                        it.source == "YTM" && it.uri.lastPathSegment == track.videoId
+                    } == true
+                    TermRow(
+                        prefix = if (playing) "▶ " else "  ",
+                        label = trackLine(track.artist, track.title),
+                        right = "YTM  ${durationLabel(track.durationMs)}",
+                        playing = playing,
+                        accent = Term.ytmAccent,
+                        onClick = {
+                            focus.clearFocus()
+                            model.player.playQueue(state.tracks.map { it.toQueueTrack() }, index)
+                        },
+                    )
                 }
             }
         }
@@ -189,64 +241,110 @@ internal fun YouTubeScreen(state: SearchState, model: MainViewModel, connected: 
 }
 
 @Composable
-internal fun SearchField(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String,
-    focus: FocusManager,
-    modifier: Modifier = Modifier,
-    submit: (() -> Unit)? = null,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = modifier.fillMaxWidth(),
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        shape = RectangleShape,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = if (submit == null) ImeAction.Done else ImeAction.Search),
-        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }, onSearch = { submit?.invoke() }),
-    )
-}
-
-@Composable
-internal fun TrackRow(
-    title: String,
-    artist: String,
-    album: String?,
-    artwork: Any?,
-    durationMs: Long?,
-    marker: String,
-    connected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(TerminalSurface)
-            .border(1.dp, TerminalBorder).clickable(enabled = connected, role = Role.Button, onClick = onSelect)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(40.dp).border(1.dp, TerminalBorder), contentAlignment = Alignment.Center) {
-            Text("♫", color = TerminalMuted, style = MaterialTheme.typography.bodySmall)
-            AsyncImage(
-                model = artwork, contentDescription = null, modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+internal fun ImportScreen(model: MainViewModel, playback: PlaybackState) {
+    val state by model.mobile.importState.collectAsStateWithLifecycle()
+    val focus = LocalFocusManager.current
+    var input by rememberSaveable { mutableStateOf("") }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) model.mobile.import("", file = uri)
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier.fillMaxWidth()
+                .background(Term.bg)
+                .border(1.dp, if (state.loading) Term.far else Term.border)
+                .padding(8.dp),
+        ) {
+            BasicTextField(
+                value = input,
+                onValueChange = { input = it.take(96_000) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 140.dp),
+                enabled = !state.loading,
+                textStyle = TextStyle(color = Term.text, fontFamily = TermMono, fontSize = 13.sp),
+                cursorBrush = SolidColor(Term.cyan),
+                maxLines = 5,
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth()) {
+                        if (input.isEmpty()) {
+                            BasicText(
+                                text = "Ссылка, CSV или список треков",
+                                style = TextStyle(color = Term.auxDim, fontFamily = TermMono, fontSize = 13.sp),
+                            )
+                        }
+                        inner()
+                    }
+                },
             )
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TerminalText, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium)
-            val info = listOfNotNull(artist.ifBlank { null }, album).joinToString(" · ")
-            if (info.isNotEmpty()) {
-                Text(info, color = TerminalMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TermButton(
+                "Импортировать",
+                {
+                    focus.clearFocus()
+                    model.mobile.import(input)
+                },
+                enabled = input.isNotBlank() && !state.loading,
+            )
+            TermButton(
+                "Открыть файл",
+                { pickFile.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) },
+                enabled = !state.loading,
+                color = Term.muted,
+            )
+        }
+        if (state.loading) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TermText(
+                    if (state.total > 0) "Сопоставляю ${state.processed} из ${state.total}…" else "Читаю список…",
+                    Term.cyan,
+                    fontSize = 12,
+                )
+                if (state.total > 0) {
+                    TermProgressText(
+                        ratio = state.processed.toFloat() / state.total.toFloat(),
+                        barWidth = 20,
+                    )
+                }
+                TermButton("Отменить", model.mobile::cancelImport, color = Term.muted)
             }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(marker, color = TerminalCyan, style = MaterialTheme.typography.labelSmall)
-            if (durationMs != null) {
-                Text(clockText(durationMs), color = TerminalMuted, style = MaterialTheme.typography.bodySmall)
+        state.error?.let { TermText(it, Term.yellow, fontSize = 13, maxLines = 3) }
+        if (state.tracks.isNotEmpty() || state.missing > 0) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TermText(
+                    "Найдено ${state.tracks.size} · пропущено ${state.missing}",
+                    Term.text,
+                    Modifier.weight(1f),
+                    fontSize = 12,
+                )
+                TermButton(
+                    "Слушать очередь",
+                    { model.player.playQueue(state.tracks, 0) },
+                    enabled = playback.connected && state.tracks.isNotEmpty(),
+                )
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                itemsIndexed(state.tracks) { index, track ->
+                    val playing = playback.current?.let { it.uri == track.uri } == true
+                    val right = listOfNotNull(
+                        track.source.ifBlank { null },
+                        track.durationMs?.let(::formatPlayerTime),
+                    ).joinToString("  ")
+                    TermRow(
+                        prefix = if (playing) "▶ " else "  ",
+                        label = trackLine(track.artist, track.title),
+                        right = right.ifEmpty { null },
+                        playing = playing,
+                        onClick = {
+                            focus.clearFocus()
+                            model.player.playQueue(state.tracks, index)
+                        },
+                    )
+                }
             }
         }
     }
