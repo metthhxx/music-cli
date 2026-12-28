@@ -89,22 +89,24 @@ class CoverTexture(
             val brightColors = ArrayList<FloatArray>()
 
             for (dy in 0 until TEX_SIZE) {
-                val sy = (cropY + ((dy + 0.5f) * side / TEX_SIZE - 0.5f))
+                val sy = ((dy + 0.5f) * side / TEX_SIZE - 0.5f)
                     .coerceIn(0f, (side - 1).toFloat())
                 val y0 = sy.toInt()
                 val y1 = min(y0 + 1, side - 1)
                 val ty = sy - y0
                 for (dx in 0 until TEX_SIZE) {
-                    val sx = (cropX + ((dx + 0.5f) * side / TEX_SIZE - 0.5f))
+                    val sx = ((dx + 0.5f) * side / TEX_SIZE - 0.5f)
                         .coerceIn(0f, (side - 1).toFloat())
                     val x0 = sx.toInt()
                     val x1 = min(x0 + 1, side - 1)
                     val tx = sx - x0
 
-                    val p00 = pixels[(cropY + y0) * width + cropX + x0]
-                    val p10 = pixels[(cropY + y0) * width + cropX + x1]
-                    val p01 = pixels[(cropY + y1) * width + cropX + x0]
-                    val p11 = pixels[(cropY + y1) * width + cropX + x1]
+                    val row0 = (cropY + y0) * width
+                    val row1 = (cropY + y1) * width
+                    val p00 = pixels[row0 + cropX + x0]
+                    val p10 = pixels[row0 + cropX + x1]
+                    val p01 = pixels[row1 + cropX + x0]
+                    val p11 = pixels[row1 + cropX + x1]
 
                     val lin = FloatArray(3)
                     for (c in 0 until 3) {
