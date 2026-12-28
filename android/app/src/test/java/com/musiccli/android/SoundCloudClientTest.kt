@@ -121,4 +121,50 @@ class SoundCloudClientTest {
         """)
         assertEquals(listOf("11", "12"), SoundCloudClient.discoverTracks(root).map { it.id })
     }
+
+    @Test fun soundCloudUrlDetectionOnlyAcceptsSoundCloudHosts() {
+        assertTrue(SoundCloudClient.isSoundCloudUrl("https://soundcloud.com/artist/track"))
+        assertTrue(SoundCloudClient.isSoundCloudUrl("http://soundcloud.com/artist/track"))
+        assertTrue(SoundCloudClient.isSoundCloudUrl("https://m.soundcloud.com/artist/track"))
+        assertFalse(SoundCloudClient.isSoundCloudUrl("https://soundcloud.com.evil.test/artist/track"))
+        assertFalse(SoundCloudClient.isSoundCloudUrl("https://soundcloud.com@evil.test/artist"))
+        assertFalse(SoundCloudClient.isSoundCloudUrl("https://example.com/artist/track"))
+        assertFalse(SoundCloudClient.isSoundCloudUrl("Midnight Drive"))
+    }
+
+    @Test fun parseResolvedHandlesTrackPlaylistAndErrors() {
+        val client = SoundCloudClient(token = { null })
+        val track = client.parseResolved(JSONObject("""
+            {"kind": "track", "id": 77, "title": "Resolved", "duration": 1200,
+             "user": {"username": "A"}}
+        """))
+        assertEquals(listOf("77"), track.map { it.id })
+
+        val playlist = client.parseResolved(JSONObject("""
+            {"kind": "playlist", "id": 9, "title": "Mix", "tracks": [
+                {"id": 1, "title": "One", "duration": 1000, "user": {"username": "A"}},
+                {"id": 2, "title": "Two", "duration": 2000, "user": {"username": "B"}}
+            ]}
+        """))
+        assertEquals(listOf("1", "2"), playlist.map { it.id })
+
+        var failed = false
+        try {
+            client.parseResolved(JSONObject("""{"kind": "user", "id": 5}"""))
+        } catch (_: com.musiccli.android.sources.SourceException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test fun discoverDeduplicatesTracksKeepingOrder() {
+        val root = JSONObject("""
+            {"collection": [
+                {"track": {"id": 11, "title": "First", "kind": "track", "duration": 1200, "user": {"username": "A"}}},
+                {"track": {"id": 12, "title": "Second", "kind": "track", "duration": 1600, "user": {"username": "B"}}},
+                {"track": {"id": 11, "title": "First again", "kind": "track", "duration": 1200, "user": {"username": "A"}}}
+            ]}
+        """)
+        assertEquals(listOf("11", "12"), SoundCloudClient.discoverTracks(root).map { it.id })
+    }
 }
