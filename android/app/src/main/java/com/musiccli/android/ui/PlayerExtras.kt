@@ -40,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+private val SAVE_TO_MUSIC_SCHEMES = setOf(QueueTrack.YTM_SCHEME, "ym", "vk", "sc")
+
 @Composable
 internal fun rememberAudioDetails(track: PlayingTrack, state: PlaybackState): AudioFormatInfo {
     val context = LocalContext.current
@@ -52,14 +54,23 @@ internal fun rememberAudioDetails(track: PlayingTrack, state: PlaybackState): Au
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PlayerExtras(model: MainViewModel, track: PlayingTrack, details: AudioFormatInfo, state: PlaybackState) {
+internal fun PlayerMenuDialog(
+    model: MainViewModel,
+    track: PlayingTrack,
+    details: AudioFormatInfo,
+    state: PlaybackState,
+    openHelp: () -> Unit,
+    onInfo: () -> Unit,
+    onLyrics: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val mobile = model.mobile
     val preferences by mobile.preferences.collectAsStateWithLifecycle()
     val sleep by SleepTimer.status.collectAsStateWithLifecycle()
-    var dialog by remember(track.uri) { mutableStateOf<String?>(null) }
-    var folderTrack by remember { mutableStateOf<PlayingTrack?>(null) }
     var coverTrack by remember { mutableStateOf<PlayingTrack?>(null) }
+    var folderTrack by remember { mutableStateOf<PlayingTrack?>(null) }
     val cover = remember(track.uri, preferences.coverRevision) { mobile.customCover(track) }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         val pending = coverTrack
@@ -71,43 +82,121 @@ internal fun PlayerExtras(model: MainViewModel, track: PlayingTrack, details: Au
         folderTrack = null
         if (uri != null && pending != null) mobile.saveTrack(pending, uri, model::reloadLibrary)
     }
-
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TermButton("О файле", { dialog = "info" }, modifier = Modifier.weight(1f))
-        TermButton("Текст", { dialog = "lyrics" }, modifier = Modifier.weight(1f), enabled = track.source != "Радио")
-        TermButton("Ещё", { dialog = "more" }, modifier = Modifier.weight(1f))
-    }
-
-    when (dialog) {
-        "info" -> InfoDialog(track, details, onDismiss = { dialog = null })
-        "lyrics" -> ExtrasLyricsDialog(model, track, state, onDismiss = { dialog = null })
-        "more" -> MoreDialog(
-            model = model,
-            track = track,
-            sleep = sleep,
-            cover = cover,
-            onPickCover = {
-                coverTrack = track
-                pickCover.launch(arrayOf("image/*"))
-            },
-            onSave = {
-                if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk", "sc")) {
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        mobile.saveTrack(track, onSaved = model::reloadLibrary)
-                    } else {
-                        folderTrack = track
-                        folder.launch(null)
-                    }
-                    dialog = null
+    TermDialog(
+        title = "Плеер",
+        onDismiss = onDismiss,
+        buttons = {
+            TermButton("Готово", onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeGrid(preferences, model, Modifier.fillMaxWidth())
+            PlaybackModeChips(state, model.player, Modifier.fillMaxWidth())
+            MenuSection("ТРЕК") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TermButton("О файле", onInfo, modifier = Modifier.weight(1f))
+                    TermButton(
+                        "Текст",
+                        onLyrics,
+                        modifier = Modifier.weight(1f),
+                        enabled = track.source != "Радио",
+                    )
                 }
-            },
-            onDismiss = { dialog = null },
-        )
+            }
+            MenuSection("ТАЙМЕР СНА") {
+                SleepTimerSection(model, sleep)
+            }
+            MenuSection("ОБЛОЖКА") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TermButton(
+                        "Выбрать обложку",
+                        {
+                            coverTrack = track
+                            pickCover.launch(arrayOf("image/*"))
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (cover != null) {
+                        TermButton(
+                            "Сбросить",
+                            { mobile.setCustomCover(track, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            if (track.uri.scheme in SAVE_TO_MUSIC_SCHEMES) {
+                TermButton(
+                    "Сохранить в Music",
+                    {
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            mobile.saveTrack(track, onSaved = model::reloadLibrary)
+                        } else {
+                            folderTrack = track
+                            folder.launch(null)
+                        }
+                    },
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            TermButton("Справка", openHelp, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
 @Composable
-private fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss: () -> Unit) {
+private fun MenuSection(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TermText(title, Term.dim, fontSize = 10, bold = true)
+        content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SleepTimerSection(model: MainViewModel, sleep: SleepTimerState) {
+    val clock = sleep.untilElapsedMs
+    var remaining by remember(clock) { mutableLongStateOf(0L) }
+    LaunchedEffect(clock) {
+        if (clock == null) return@LaunchedEffect
+        do {
+            remaining = (clock - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            delay(1000)
+        } while (remaining > 0)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TermText(
+            when {
+                sleep.endOfTrack -> "Таймер · до конца трека"
+                clock != null -> "Таймер · ${formatPlayerTime(remaining)}"
+                else -> "Таймер сна"
+            },
+            Term.cyan,
+            fontSize = 13,
+        )
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SleepTimer.ALLOWED_MINUTES.sorted().forEach { mins ->
+                TermButton("$mins мин", { model.player.setSleepTimer(mins) })
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TermButton(
+                "До конца",
+                { model.player.setSleepTimer(SleepTimer.END_OF_TRACK) },
+                modifier = Modifier.weight(1f),
+            )
+            TermButton("Выкл.", { model.player.setSleepTimer(0) }, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+internal fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss: () -> Unit) {
     TermDialog(
         title = "О файле",
         onDismiss = onDismiss,
@@ -115,7 +204,7 @@ private fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss:
             TermButton("Закрыть", onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TermText(track.title, Term.cyan, bold = true, fontSize = 13, maxLines = 2)
             val entries = listOf(
                 "Источник" to track.source,
@@ -129,7 +218,7 @@ private fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss:
                 "Размер" to details.fileBytes?.let { "$it байт" },
             )
             for ((label, value) in entries) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TermText(label, Term.muted, Modifier.weight(0.42f), fontSize = 12)
                     TermText(value ?: "—", Term.text, Modifier.weight(0.58f), fontSize = 12, maxLines = 2)
                 }
@@ -139,7 +228,7 @@ private fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss:
 }
 
 @Composable
-private fun ExtrasLyricsDialog(
+internal fun ExtrasLyricsDialog(
     model: MainViewModel,
     track: PlayingTrack,
     state: PlaybackState,
@@ -165,14 +254,14 @@ private fun ExtrasLyricsDialog(
             TermButton("Закрыть", onDismiss, primary = true, modifier = Modifier.weight(1f))
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             when (load) {
                 LyricsLoad.Loading -> TermText("поиск текста...", Term.karaokeNear, fontSize = 12)
                 LyricsLoad.Instrumental -> TermText("♪ инструментальная композиция", Term.karaokeNear, fontSize = 12)
                 LyricsLoad.Unavailable -> TermText("текст не найден", Term.karaokeFar, fontSize = 12)
                 is LyricsLoad.Plain -> {
                     for (line in load.lines) {
-                        TermText("  $line", Term.text, Modifier.fillMaxWidth().padding(vertical = 2.dp), fontSize = 13, maxLines = 2)
+                        TermText("  $line", Term.text, Modifier.fillMaxWidth().padding(vertical = 4.dp), fontSize = 13, maxLines = 2)
                     }
                 }
                 is LyricsLoad.Synced -> {
@@ -190,7 +279,7 @@ private fun ExtrasLyricsDialog(
                         TermText(
                             line.text.ifBlank { " " },
                             if (index == active) Term.cyan else Term.text,
-                            modifier.padding(vertical = 2.dp),
+                            modifier.padding(vertical = 4.dp),
                             fontSize = 13,
                             bold = index == active,
                             maxLines = 2,
@@ -198,83 +287,6 @@ private fun ExtrasLyricsDialog(
                     }
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MoreDialog(
-    model: MainViewModel,
-    track: PlayingTrack,
-    sleep: SleepTimerState,
-    cover: Uri?,
-    onPickCover: () -> Unit,
-    onSave: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val clock = sleep.untilElapsedMs
-    var remaining by remember(clock) { mutableLongStateOf(0L) }
-    LaunchedEffect(clock) {
-        if (clock == null) return@LaunchedEffect
-        do {
-            remaining = (clock - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            delay(1000)
-        } while (remaining > 0)
-    }
-    TermDialog(
-        title = "Настройки трека",
-        onDismiss = onDismiss,
-        buttons = {
-            TermButton("Готово", onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TermText(
-                when {
-                    sleep.endOfTrack -> "Таймер · до конца трека"
-                    clock != null -> "Таймер · ${formatPlayerTime(remaining)}"
-                    else -> "Таймер сна"
-                },
-                Term.cyan,
-                fontSize = 13,
-            )
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SleepTimer.ALLOWED_MINUTES.sorted().forEach { mins ->
-                    TermButton("$mins мин", { model.player.setSleepTimer(mins) })
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TermButton(
-                    "До конца",
-                    { model.player.setSleepTimer(SleepTimer.END_OF_TRACK) },
-                    modifier = Modifier.weight(1f),
-                )
-                TermButton("Выкл.", { model.player.setSleepTimer(0) }, modifier = Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TermButton("Выбрать обложку", onPickCover, modifier = Modifier.weight(1f))
-                if (cover != null) {
-                    TermButton(
-                        "Сбросить",
-                        { model.mobile.setCustomCover(track, null) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk", "sc")) {
-                TermButton("Сохранить в Music", onSave, primary = true, modifier = Modifier.fillMaxWidth())
-            }
-            TermText(
-                "Режимы также меняются карточками и чипами в плеере.",
-                Term.dim,
-                fontSize = 11,
-                maxLines = 2,
-            )
         }
     }
 }
