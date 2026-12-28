@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,10 +37,6 @@ import com.musiccli.android.ui.term.Term
 import com.musiccli.android.ui.term.TermButton
 import com.musiccli.android.ui.term.TermCard
 import com.musiccli.android.ui.term.TermField
-
-private const val VK_AUTH_URL =
-    "https://oauth.vk.com/authorize?client_id=2685278&display=mobile" +
-        "&redirect_uri=https://oauth.vk.com/blank.html&scope=audio,offline&response_type=token&v=5.131"
 
 private fun providerAccent(provider: AccountProvider): Color = when (provider) {
     AccountProvider.YouTube -> Term.ytmAccent
@@ -63,7 +60,7 @@ internal fun AccountsScreen(
 ) {
     val mobile = model.mobile
     var provider by remember { mutableStateOf(initial) }
-    var web by remember { mutableStateOf(false) }
+    var web by remember { mutableStateOf<AccountProvider?>(null) }
     val closeProvider = {
         mobile.cancelAccount()
         provider = null
@@ -73,14 +70,18 @@ internal fun AccountsScreen(
         onClose()
     }
 
-    if (web) {
-        YouTubeLoginWeb(
-            onCookie = { cookies ->
-                web = false
-                mobile.signIn(AccountProvider.YouTube, cookies, afterConnect)
-            },
-            dismiss = { web = false },
-        )
+    val webProvider = web
+    if (webProvider != null) {
+        key(webProvider) {
+            AccountLoginWeb(
+                provider = webProvider,
+                onToken = { token ->
+                    web = null
+                    mobile.signIn(webProvider, token, afterConnect)
+                },
+                dismiss = { web = null },
+            )
+        }
         return
     }
 
@@ -118,7 +119,7 @@ internal fun AccountsScreen(
                 accounts = accounts,
                 mobile = mobile,
                 afterConnect = afterConnect,
-                onYouTubeWeb = { web = true },
+                onWeb = { web = current },
             )
         }
     }
@@ -164,9 +165,8 @@ private fun ServicePage(
     accounts: AccountsState,
     mobile: com.musiccli.android.MobileFeatures,
     afterConnect: () -> Unit,
-    onYouTubeWeb: () -> Unit,
+    onWeb: () -> Unit,
 ) {
-    val browser = LocalUriHandler.current
     val accent = providerAccent(provider)
     val busy = accounts.busy != null
     val connected = provider in accounts.signedIn
@@ -183,29 +183,81 @@ private fun ServicePage(
                 )
             }
         }
-    }
-    if (busy) {
-        TermText("проверяю…", Term.cyan, fontSize = 12, maxLines = 1)
-    }
-    accounts.error?.let {
-        TermText(it, Term.yellow, fontSize = 12, maxLines = 4)
-    }
-    if (connected) {
         Divider()
         TermText("Сменить аккаунт", Term.muted, bold = true, fontSize = 12, maxLines = 1)
     }
 
     when (provider) {
-        AccountProvider.Vk -> VkLogin(accounts, mobile, accent, afterConnect, browser)
-        AccountProvider.Soundcloud -> SoundCloudLogin(accounts, mobile, accent, afterConnect, browser)
-        AccountProvider.YouTube -> YouTubeLogin(
-            accounts = accounts,
-            mobile = mobile,
-            accent = accent,
-            afterConnect = afterConnect,
-            onWeb = onYouTubeWeb,
+        AccountProvider.Vk -> VkLogin(accounts, mobile, accent, afterConnect, onWeb)
+        AccountProvider.Soundcloud -> SoundCloudLogin(accounts, mobile, accent, afterConnect, onWeb)
+        AccountProvider.YouTube -> YouTubeLogin(accounts, mobile, accent, afterConnect, onWeb)
+        AccountProvider.Yandex -> YandexLogin(accounts, mobile, accent, afterConnect, onWeb)
+    }
+}
+
+@Composable
+private fun AccountStatus(accounts: AccountsState) {
+    if (accounts.busy != null) {
+        TermText("проверяю…", Term.cyan, fontSize = 12, maxLines = 1)
+    }
+    accounts.error?.let {
+        TermText(it, Term.yellow, fontSize = 12, maxLines = 4)
+    }
+}
+
+@Composable
+private fun AccountActionButton(
+    label: String,
+    accent: Color,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    TermButton(
+        label = label,
+        onClick = onClick,
+        color = accent,
+        enabled = !busy,
+        primary = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ManualLogin(
+    accent: Color,
+    busy: Boolean,
+    toggleLabel: String,
+    fieldLabel: String,
+    placeholder: String = "",
+    password: Boolean = true,
+    submitLabel: String = "Войти",
+    onSubmit: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    var credential by remember { mutableStateOf("") }
+    TermButton(
+        label = if (open) "− $toggleLabel" else "+ $toggleLabel",
+        onClick = { open = !open },
+        color = Term.muted,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (open) {
+        TermField(
+            value = credential,
+            onValueChange = { credential = it.take(24_000) },
+            label = fieldLabel,
+            enabled = !busy,
+            password = password,
+            placeholder = placeholder,
         )
-        AccountProvider.Yandex -> YandexLogin(accounts, mobile, accent, afterConnect, browser)
+        TermButton(
+            label = submitLabel,
+            onClick = { onSubmit(credential) },
+            color = accent,
+            enabled = !busy && credential.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -215,40 +267,25 @@ private fun VkLogin(
     mobile: com.musiccli.android.MobileFeatures,
     accent: Color,
     afterConnect: () -> Unit,
-    browser: androidx.compose.ui.platform.UriHandler,
+    onWeb: () -> Unit,
 ) {
     val busy = accounts.busy != null
-    var credential by remember { mutableStateOf("") }
+    AccountActionButton("Войти через VK", accent, busy, onWeb)
     TermText(
-        "1. Открой страницу входа VK.\n" +
-            "2. Разреши доступ.\n" +
-            "3. Скопируй адрес из строки браузера (начинается с https://oauth.vk.com/blank.html#access_token=…) или сам токен и вставь сюда.",
+        "Откроется страница VK — после входа аккаунт подключится сам.",
         Term.muted,
-        fontSize = 13,
-        maxLines = 8,
+        fontSize = 12,
+        maxLines = 3,
     )
-    TermButton(
-        label = "Открыть страницу входа VK",
-        onClick = { browser.openUri(VK_AUTH_URL) },
-        color = accent,
-        enabled = !busy,
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    TermField(
-        value = credential,
-        onValueChange = { credential = it.take(24_000) },
-        label = "URL из blank.html или токен",
-        enabled = !busy,
+    AccountStatus(accounts)
+    ManualLogin(
+        accent = accent,
+        busy = busy,
+        toggleLabel = "вставить URL вручную",
+        fieldLabel = "URL из blank.html или токен",
         placeholder = "https://oauth.vk.com/blank.html#access_token=…",
-    )
-    TermButton(
-        label = "Войти",
-        onClick = { mobile.signIn(AccountProvider.Vk, credential, afterConnect) },
-        color = accent,
-        enabled = !busy && credential.isNotBlank(),
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
+        password = false,
+        onSubmit = { mobile.signIn(AccountProvider.Vk, extractAccessToken(it), afterConnect) },
     )
 }
 
@@ -258,40 +295,24 @@ private fun SoundCloudLogin(
     mobile: com.musiccli.android.MobileFeatures,
     accent: Color,
     afterConnect: () -> Unit,
-    browser: androidx.compose.ui.platform.UriHandler,
+    onWeb: () -> Unit,
 ) {
     val busy = accounts.busy != null
-    var credential by remember { mutableStateOf("") }
+    AccountActionButton("Войти через SoundCloud", accent, busy, onWeb)
     TermText(
-        "1. Открой soundcloud.com и войди.\n" +
-            "2. DevTools (F12) → Application → Cookies → soundcloud.com → oauth_token.\n" +
-            "3. Скопируй значение и вставь сюда.",
+        "Нажми “Войти через SoundCloud” — откроется страница входа SoundCloud; после входа аккаунт подключится сам.",
         Term.muted,
-        fontSize = 13,
-        maxLines = 8,
+        fontSize = 12,
+        maxLines = 4,
     )
-    TermButton(
-        label = "Открыть SoundCloud",
-        onClick = { browser.openUri("https://soundcloud.com/") },
-        color = accent,
-        enabled = !busy,
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    TermField(
-        value = credential,
-        onValueChange = { credential = it.take(24_000) },
-        label = "oauth_token",
-        enabled = !busy,
+    AccountStatus(accounts)
+    ManualLogin(
+        accent = accent,
+        busy = busy,
+        toggleLabel = "вставить токен вручную",
+        fieldLabel = "oauth_token",
         password = true,
-    )
-    TermButton(
-        label = "Войти",
-        onClick = { mobile.signIn(AccountProvider.Soundcloud, credential, afterConnect) },
-        color = accent,
-        enabled = !busy && credential.isNotBlank(),
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
+        onSubmit = { mobile.signIn(AccountProvider.Soundcloud, it, afterConnect) },
     )
 }
 
@@ -304,32 +325,22 @@ private fun YouTubeLogin(
     onWeb: () -> Unit,
 ) {
     val busy = accounts.busy != null
-    var credential by remember { mutableStateOf("") }
-    TermButton(
-        label = "Войти через Google",
-        onClick = onWeb,
-        color = accent,
-        enabled = !busy,
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
+    AccountActionButton("Войти через Google", accent, busy, onWeb)
+    TermText(
+        "Откроется страница входа Google — после входа аккаунт подключится сам.",
+        Term.muted,
+        fontSize = 12,
+        maxLines = 3,
     )
-    Divider()
-    TermText("или вставь Cookie вручную", Term.muted, fontSize = 12, maxLines = 1)
-    TermField(
-        value = credential,
-        onValueChange = { credential = it.take(24_000) },
-        label = "Cookie music.youtube.com",
-        enabled = !busy,
-        password = true,
+    AccountStatus(accounts)
+    ManualLogin(
+        accent = accent,
+        busy = busy,
+        toggleLabel = "вставить вручную",
+        fieldLabel = "Cookie music.youtube.com",
         placeholder = "заголовок Cookie",
-    )
-    TermButton(
-        label = "Войти",
-        onClick = { mobile.signIn(AccountProvider.YouTube, credential, afterConnect) },
-        color = accent,
-        enabled = !busy && credential.isNotBlank(),
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
+        password = true,
+        onSubmit = { mobile.signIn(AccountProvider.YouTube, it, afterConnect) },
     )
 }
 
@@ -340,19 +351,24 @@ private fun YandexLogin(
     mobile: com.musiccli.android.MobileFeatures,
     accent: Color,
     afterConnect: () -> Unit,
-    browser: androidx.compose.ui.platform.UriHandler,
+    onWeb: () -> Unit,
 ) {
     val busy = accounts.busy != null
+    val browser = LocalUriHandler.current
+    var open by remember { mutableStateOf(false) }
     var id by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     val code = accounts.deviceCode
+
+    AccountActionButton("Войти через Яндекс", accent, busy, onWeb)
     TermText(
-        "Для входа по коду нужны Client ID и секрет своего приложения Яндекс OAuth с доступом к Музыке.",
+        "Откроется страница входа Яндекс — после входа аккаунт подключится сам.",
         Term.muted,
         fontSize = 12,
-        maxLines = 4,
+        maxLines = 3,
     )
+    AccountStatus(accounts)
     if (code != null) {
         TermCard(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -381,44 +397,57 @@ private fun YandexLogin(
             }
         }
     }
-    TermField(
-        value = id,
-        onValueChange = { id = it },
-        label = "Client ID",
+    TermButton(
+        label = if (open) "− другой способ входа" else "+ другой способ входа",
+        onClick = { open = !open },
+        color = Term.muted,
         enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
     )
-    TermField(
-        value = secret,
-        onValueChange = { secret = it },
-        label = "Client secret",
-        enabled = !busy,
-        password = true,
-    )
-    if (code == null) {
+    if (open) {
+        TermText(
+            "Для входа по коду нужны Client ID и секрет своего приложения Яндекс OAuth с доступом к Музыке.",
+            Term.muted,
+            fontSize = 12,
+            maxLines = 4,
+        )
+        TermField(
+            value = id,
+            onValueChange = { id = it },
+            label = "Client ID",
+            enabled = !busy,
+        )
+        TermField(
+            value = secret,
+            onValueChange = { secret = it },
+            label = "Client secret",
+            enabled = !busy,
+            password = true,
+        )
+        if (code == null) {
+            TermButton(
+                label = "Получить код",
+                onClick = { mobile.yandexDeviceLogin(id, secret, afterConnect) },
+                color = accent,
+                enabled = !busy && id.isNotBlank() && secret.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Divider()
+        TermText("или войти по токену", Term.muted, fontSize = 12, maxLines = 1)
+        TermField(
+            value = token,
+            onValueChange = { token = it.take(24_000) },
+            label = "Токен Яндекс OAuth",
+            enabled = !busy,
+            password = true,
+        )
         TermButton(
-            label = "Получить код",
-            onClick = { mobile.yandexDeviceLogin(id, secret, afterConnect) },
+            label = "Войти по токену",
+            onClick = { mobile.signIn(AccountProvider.Yandex, token, afterConnect) },
             color = accent,
-            enabled = !busy && id.isNotBlank() && secret.isNotBlank(),
-            primary = true,
+            enabled = !busy && token.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    Divider()
-    TermText("или войти по токену", Term.muted, fontSize = 12, maxLines = 1)
-    TermField(
-        value = token,
-        onValueChange = { token = it.take(24_000) },
-        label = "Токен Яндекс OAuth",
-        enabled = !busy,
-        password = true,
-    )
-    TermButton(
-        label = "Войти по токену",
-        onClick = { mobile.signIn(AccountProvider.Yandex, token, afterConnect) },
-        color = accent,
-        enabled = !busy && token.isNotBlank(),
-        primary = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
