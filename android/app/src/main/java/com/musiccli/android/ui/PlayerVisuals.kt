@@ -1,167 +1,379 @@
 package com.musiccli.android.ui
 
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.imageLoader
-import coil.request.ImageRequest
-import com.musiccli.android.CoverMode
+import com.musiccli.android.art.ArtRenderer
+import com.musiccli.android.art.AsciiFrame
+import com.musiccli.android.art.CoverMode as ArtCoverMode
+import com.musiccli.android.art.DotGlow
+import com.musiccli.android.art.FftSnapshot
+import com.musiccli.android.art.GlyphPalette
+import com.musiccli.android.art.VisualizerMode
+import com.musiccli.android.art.drawCassette
+import com.musiccli.android.art.drawPerimeter
+import com.musiccli.android.art.drawRing
+import com.musiccli.android.art.drawScope
+import com.musiccli.android.art.drawTowers
+import com.musiccli.android.art.drawVectorscope
 import com.musiccli.android.playback.AudioSpectrum
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import com.musiccli.android.ui.term.AsciiFrameCanvas
+import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermMono
+import kotlin.math.max
+import kotlin.math.min
 
 @Composable
-internal fun CoverVisual(mode: CoverMode, artwork: Any?, playing: Boolean, modifier: Modifier) {
-    val context = LocalContext.current
-    val background = TerminalBackground
-    val accent = TerminalGreen
-    val secondary = TerminalCyan
-    val ink = TerminalText
-    val reactive = mode in setOf(CoverMode.Bars, CoverMode.Spikes, CoverMode.Plasma) && playing
-    DisposableEffect(reactive) {
-        AudioSpectrum.visible = reactive
-        onDispose { AudioSpectrum.visible = false; AudioSpectrum.reset() }
-    }
-    val levels by AudioSpectrum.bands.collectAsStateWithLifecycle()
-    val phase = if (playing && mode in listOf(CoverMode.Cassette, CoverMode.Plasma)) {
-        rememberInfiniteTransition(label = "player visual").animateFloat(0f, 360f,
-            infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "rotation").value
-    } else 0f
+internal fun Modifier.termClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    if (!enabled) return this
+    val source = remember { MutableInteractionSource() }
+    return clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+}
 
-    Box(modifier.background(background), contentAlignment = Alignment.Center) {
-        when (mode) {
-            CoverMode.Hd -> {
-                Text("♫", color = TerminalMuted, style = MaterialTheme.typography.headlineSmall)
-                AsyncImage(artwork, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+@Composable
+internal fun TermText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSize: Int = 13,
+    bold: Boolean = false,
+    underline: Boolean = false,
+    maxLines: Int = 1,
+    textAlign: TextAlign? = null,
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = TextStyle(
+            color = color,
+            fontFamily = TermMono,
+            fontSize = fontSize.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            textDecoration = if (underline) TextDecoration.Underline else null,
+            textAlign = textAlign ?: TextAlign.Start,
+        ),
+        maxLines = maxLines,
+        softWrap = maxLines > 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+internal fun TermAnnotatedText(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    fontSize: Int = 14,
+    textAlign: TextAlign = TextAlign.Center,
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = TextStyle(
+            color = Term.text,
+            fontFamily = TermMono,
+            fontSize = fontSize.sp,
+            textAlign = textAlign,
+        ),
+        maxLines = 2,
+        softWrap = true,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private data class ArtLayout(
+    val cols: Int,
+    val rows: Int,
+    val coverX: Int,
+    val coverY: Int,
+    val coverW: Int,
+    val coverH: Int,
+    val depth: Int,
+    val perimeter: Boolean,
+    val ring: Boolean,
+    val towersY: Int,
+    val towersH: Int,
+    val towers: Boolean,
+)
+
+private fun computeLayout(cols: Int, rows: Int, visualizer: VisualizerMode): ArtLayout {
+    val minSide = min(rows, cols / 2)
+    if (visualizer == VisualizerMode.Perimeter && minSide >= 10) {
+        val side = minSide
+        val depth = (side / 4).coerceIn(2, 6).coerceAtMost(((side - 8) / 2).coerceAtLeast(0))
+        val h = (side - 2 * depth).coerceAtLeast(1)
+        val w = h * 2
+        return ArtLayout(
+            cols, rows, ((cols - w) / 2).coerceAtLeast(0), ((rows - h) / 2).coerceAtLeast(0),
+            w, h, depth, perimeter = true, ring = false, towersY = rows, towersH = 0, towers = false,
+        )
+    }
+    if (visualizer == VisualizerMode.Ring && minSide >= 10) {
+        val side = minSide
+        val depth = (side / 5).coerceIn(2, 5).coerceAtMost(((side - 8) / 2).coerceAtLeast(0))
+        val h = (side - 2 * depth).coerceAtLeast(1)
+        val w = h * 2
+        return ArtLayout(
+            cols, rows, ((cols - w) / 2).coerceAtLeast(0), ((rows - h) / 2).coerceAtLeast(0),
+            w, h, depth, perimeter = false, ring = true, towersY = rows, towersH = 0, towers = false,
+        )
+    }
+    val hasTowers = visualizer == VisualizerMode.Bars ||
+        visualizer == VisualizerMode.Perimeter ||
+        visualizer == VisualizerMode.Scope ||
+        visualizer == VisualizerMode.Vectorscope ||
+        visualizer == VisualizerMode.Ring
+    if (hasTowers && rows >= 4) {
+        val towerH = (rows / 4).coerceIn(1, 10)
+        val coverRows = (rows - towerH).coerceAtLeast(1)
+        return ArtLayout(
+            cols, rows, 0, 0, cols, coverRows, 0,
+            perimeter = false, ring = false, towersY = rows - towerH, towersH = towerH, towers = true,
+        )
+    }
+    return ArtLayout(cols, rows, 0, 0, cols, rows, 0, false, false, rows, 0, false)
+}
+
+private fun blitFrame(dst: AsciiFrame, src: AsciiFrame, ox: Int, oy: Int) {
+    for (y in 0 until src.height) {
+        for (x in 0 until src.width) {
+            val dx = ox + x
+            val dy = oy + y
+            if (dst.inBounds(dx, dy)) dst.set(dx, dy, src.get(x, y))
+        }
+    }
+}
+
+private fun buildFrame(
+    cols: Int,
+    rows: Int,
+    layout: ArtLayout,
+    renderer: ArtRenderer,
+    analysis: FftSnapshot,
+    mode: ArtCoverMode,
+    palette: GlyphPalette,
+    visualizer: VisualizerMode,
+    title: String,
+    artist: String,
+    scopeGlow: DotGlow?,
+    ringGlow: DotGlow?,
+): AsciiFrame {
+    val full = AsciiFrame(cols, rows)
+    val accent1 = renderer.accentRgb()
+    val accent2 = renderer.accentSecondaryRgb()
+    if (mode == ArtCoverMode.Cassette) {
+        val coverFrame = AsciiFrame(layout.coverW, layout.coverH)
+        drawCassette(coverFrame, accent1, accent2, title, artist, analysis.bass, renderer.angle)
+        blitFrame(full, coverFrame, layout.coverX, layout.coverY)
+    } else if (palette != GlyphPalette.Pixel) {
+        val cover = renderer.render(
+            layout.coverW, layout.coverH, mode, palette, analysis, visualizer,
+        ).copy()
+        blitFrame(full, cover, layout.coverX, layout.coverY)
+    }
+    if (layout.perimeter) {
+        drawPerimeter(
+            full, layout.coverX, layout.coverY, layout.coverW, layout.coverH,
+            layout.depth, analysis, accent1, accent2,
+        )
+    }
+    if (layout.ring && ringGlow != null) {
+        drawRing(
+            full, ringGlow, layout.coverX, layout.coverY, layout.coverW, layout.coverH,
+            mode == ArtCoverMode.Disc, analysis, accent1, accent2,
+        )
+    }
+    if (layout.towers && layout.towersH > 0) {
+        val towerFrame = AsciiFrame(cols, layout.towersH)
+        when (visualizer) {
+            VisualizerMode.Scope -> if (scopeGlow != null) {
+                drawScope(towerFrame, scopeGlow, analysis, accent1, accent2)
             }
-            CoverMode.Pixel, CoverMode.Ascii -> {
-                val bitmap by produceState<Bitmap?>(null, artwork, mode) {
-                    value = null
-                    if (artwork != null) {
-                        val bitmapResult = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork)
-                            .allowHardware(false).size(80).build()).drawable as? BitmapDrawable
-                        value = bitmapResult?.bitmap?.let { Bitmap.createScaledBitmap(it, 28, if (mode == CoverMode.Ascii) 17 else 28, true) }
-                    }
-                }
-                val image = bitmap
-                if (image == null) {
-                    Text("♫", color = TerminalMuted, style = MaterialTheme.typography.headlineSmall)
-                } else if (mode == CoverMode.Pixel) {
-                    Image(image.asImageBitmap(), "Пиксельная обложка", Modifier.fillMaxSize(),
-                        contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None)
-                } else {
-                    val glyphs = " .:-=+*#%@"
-                    val ascii = (0 until image.height).joinToString("\n") { y ->
-                        (0 until image.width).map { x ->
-                            val pixel = image.getPixel(x, y)
-                            val grey = (0.2126 * android.graphics.Color.red(pixel) +
-                                0.7152 * android.graphics.Color.green(pixel) + 0.0722 * android.graphics.Color.blue(pixel))
-                            glyphs[(grey / 255 * glyphs.lastIndex).toInt().coerceIn(0, glyphs.lastIndex)]
-                        }.joinToString("")
-                    }
-                    Text(ascii, color = accent, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 11.sp,
-                        softWrap = false, modifier = Modifier.padding(4.dp))
-                }
+            VisualizerMode.Vectorscope -> if (scopeGlow != null) {
+                drawVectorscope(towerFrame, scopeGlow, analysis, accent1, accent2)
             }
-            CoverMode.Cassette -> {
-                Canvas(Modifier.fillMaxSize()) {
-                    val body = Size(size.width * .94f, size.height * .58f)
-                    val origin = Offset(size.width * .03f, size.height * .21f)
-                    drawRoundRect(Brush.verticalGradient(listOf(Color(0xff46515d), Color(0xff1a232e))),
-                        origin, body, CornerRadius(14.dp.toPx()))
-                    val rail = Offset(size.width * .18f, size.height * .41f)
-                    drawRoundRect(Color(0xff101318), rail, Size(size.width * .64f, size.height * .18f), CornerRadius(5.dp.toPx()))
-                    val radius = size.width * .092f
-                    for (x in listOf(.28f, .72f)) {
-                        val hub = Offset(size.width * x, size.height * .5f)
-                        drawCircle(ink.copy(alpha = .8f), radius, hub, style = Stroke(2.dp.toPx()))
-                        rotate(phase * (if (x < .5f) 1 else -1), hub) {
-                            repeat(6) { index ->
-                                val angle = index * PI / 3
-                                val delta = Offset(cos(angle).toFloat(), sin(angle).toFloat()) * radius
-                                drawLine(accent, hub + delta * .46f, hub + delta * .84f, strokeWidth = 2.dp.toPx())
-                            }
-                        }
-                    }
-                    drawLine(secondary.copy(alpha = .6f), Offset(size.width * .18f, size.height * .66f),
-                        Offset(size.width * .82f, size.height * .66f), strokeWidth = 2.dp.toPx())
-                }
-                AsyncImage(artwork, "Обложка кассеты", Modifier.size(44.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+            else -> drawTowers(towerFrame, analysis, accent1, accent2)
+        }
+        blitFrame(full, towerFrame, 0, layout.towersY)
+    }
+    return full
+}
+
+@Composable
+internal fun CoverStage(
+    renderer: ArtRenderer,
+    mode: ArtCoverMode,
+    palette: GlyphPalette,
+    visualizer: VisualizerMode,
+    playing: Boolean,
+    title: String,
+    artist: String,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 10.sp,
+) {
+    val analysis by AudioSpectrum.snapshot.collectAsStateWithLifecycle()
+    val currentPlaying by rememberUpdatedState(playing)
+    val currentMode by rememberUpdatedState(mode)
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(renderer) {
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.1)
+            last = now
+            renderer.update(dt, currentPlaying, currentMode)
+            tick++
+        }
+    }
+
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = remember(fontSize) {
+        TextStyle(
+            fontFamily = TermMono,
+            fontSize = fontSize,
+            lineHeight = (fontSize.value * 1.15f).sp,
+            color = Color.Black,
+        )
+    }
+    val cellW = remember(measurer, style) {
+        measurer.measure(AnnotatedString("M"), style).size.width.toFloat().coerceAtLeast(1f)
+    }
+    val fallbackH = with(density) { fontSize.toPx() * 1.15f }
+    val cellH = remember(measurer, style, fallbackH) {
+        val measured = measurer.measure(AnnotatedString("M"), style).size.height.toFloat()
+        if (measured > 0f) measured else fallbackH
+    }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val cols = if (boxSize.width > 0 && boxSize.height > 0) {
+        (boxSize.width / cellW).toInt().coerceAtLeast(1)
+    } else 0
+    val rows = if (boxSize.width > 0 && boxSize.height > 0) {
+        (boxSize.height / cellH).toInt().coerceAtLeast(1)
+    } else 0
+    val layout = remember(cols, rows, visualizer) {
+        if (cols > 0 && rows > 0) computeLayout(cols, rows, visualizer) else null
+    }
+    val scopeGlow = remember(cols, rows, layout?.towersH, visualizer) {
+        if (layout != null && (visualizer == VisualizerMode.Scope || visualizer == VisualizerMode.Vectorscope) &&
+            layout.towersH > 0
+        ) DotGlow(cols, layout.towersH) else null
+    }
+    val ringGlow = remember(cols, rows, layout?.ring) {
+        if (layout != null && layout.ring) DotGlow(cols, rows) else null
+    }
+
+    val frame = if (layout != null) {
+        remember(
+            tick, layout, mode, palette, visualizer, analysis, title, artist, renderer,
+        ) {
+            buildFrame(
+                cols, rows, layout, renderer, analysis, mode, palette, visualizer,
+                title, artist, scopeGlow, ringGlow,
+            )
+        }
+    } else null
+
+    val pixelBitmap: ImageBitmap? = if (
+        layout != null && palette == GlyphPalette.Pixel && mode != ArtCoverMode.Cassette
+    ) {
+        val px = 128
+        val bitmap = remember(tick, layout, mode, renderer.revision) {
+            val pixels = renderer.texture.raster(px, px, mode, renderer.angle)
+            if (pixels.isEmpty()) null
+            else Bitmap.createBitmap(pixels, px, px, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+        bitmap
+    } else null
+
+    Box(modifier.onSizeChanged { boxSize = it }) {
+        if (layout != null) {
+            if (pixelBitmap != null) {
+                val coverPxX = layout.coverX * cellW
+                val coverPxY = layout.coverY * cellH
+                val coverPxW = layout.coverW * cellW
+                val coverPxH = layout.coverH * cellH
+                val side = min(coverPxW, coverPxH).coerceAtLeast(1f)
+                val dstX = coverPxX + (coverPxW - side) * 0.5f
+                val dstY = coverPxY + (coverPxH - side) * 0.5f
+                val xDp = with(density) { dstX.toDp() }
+                val yDp = with(density) { dstY.toDp() }
+                val sideDp = with(density) { side.toDp() }
+                Image(
+                    bitmap = pixelBitmap,
+                    contentDescription = null,
+                    modifier = Modifier.offset(x = xDp, y = yDp).size(sideDp),
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.Medium,
+                )
             }
-            CoverMode.Bars -> Canvas(Modifier.fillMaxSize().padding(12.dp)) {
-                val width = size.width / levels.size
-                levels.forEachIndexed { index, level ->
-                    val bar = size.height * (.04f + .91f * level)
-                    drawRect(Brush.verticalGradient(listOf(accent, secondary), size.height - bar, size.height),
-                        Offset(index * width, size.height - bar), Size(width * .70f, bar))
-                }
-            }
-            CoverMode.Spikes, CoverMode.Plasma -> Canvas(Modifier.fillMaxSize()) {
-                val radius = size.minDimension * .22f
-                if (mode == CoverMode.Plasma) {
-                    val colors = listOf(secondary, accent, Color(0xffc968e8))
-                    colors.forEachIndexed { layer, color ->
-                        val wave = Path()
-                        repeat(96) { index ->
-                            val angle = 2 * PI * index / 96
-                            val level = levels[(index / 4 + layer * 4) % levels.size]
-                            val ripple = sin(angle * (4 + layer) + phase * PI / 180).toFloat()
-                            val distance = radius * (.86f + layer * .26f + ripple * (.13f + level * .59f))
-                            val point = center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * distance
-                            if (index == 0) wave.moveTo(point.x, point.y) else wave.lineTo(point.x, point.y)
-                        }
-                        wave.close()
-                        drawPath(wave, color.copy(alpha = .60f), style = Stroke((2 + layer).dp.toPx()))
-                    }
-                } else {
-                    drawCircle(accent.copy(alpha = .25f), radius, style = Stroke(1.dp.toPx()))
-                    levels.forEachIndexed { index, level ->
-                        val angle = index * 2 * PI / levels.size
-                        val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-                        drawLine(if (index % 2 == 0) accent else secondary, center + direction * radius,
-                            center + direction * (radius * (1.13f + level)), 2.dp.toPx())
-                    }
-                }
+            if (frame != null) {
+                AsciiFrameCanvas(frame, Modifier.fillMaxSize(), fontSize)
             }
         }
     }
+}
+
+internal fun coverModeLabel(mode: ArtCoverMode): String = when (mode) {
+    ArtCoverMode.Disc -> "диск"
+    ArtCoverMode.Spin3D -> "3d ось"
+    ArtCoverMode.StaticGlow -> "статика"
+    ArtCoverMode.Cassette -> "кассета"
+}
+
+internal fun glyphPaletteLabel(palette: GlyphPalette): String = when (palette) {
+    GlyphPalette.Ascii -> "ascii"
+    GlyphPalette.HalfBlock -> "pixel"
+    GlyphPalette.Pixel -> "hd"
+}
+
+internal fun visualizerLabel(mode: VisualizerMode): String = when (mode) {
+    VisualizerMode.Bars -> "Столбики"
+    VisualizerMode.Scope -> "Осциллограф"
+    VisualizerMode.Vectorscope -> "Векторскоп"
+    VisualizerMode.Ring -> "Кольцо"
+    VisualizerMode.Off -> "Выкл"
+    VisualizerMode.Perimeter -> "Вокруг обложки"
+}
+
+internal fun accentColorFromRgb(rgb: Int): Color {
+    val r = max((rgb shr 16) and 0xFF, 135)
+    val g = max((rgb shr 8) and 0xFF, 135)
+    val b = max(rgb and 0xFF, 135)
+    return Color(0xFF000000.toInt() or (r shl 16) or (g shl 8) or b)
 }
