@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 internal enum class AccountProvider(val label: String) {
-    YouTube("YouTube Music"), Yandex("Яндекс Музыка"), Vk("VK Музыка"),
+    YouTube("YouTube Music"), Yandex("Яндекс Музыка"), Vk("VK Музыка"), Soundcloud("SoundCloud"),
 }
 
 internal interface AccountStorage {
