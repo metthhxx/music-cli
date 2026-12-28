@@ -25,8 +25,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +87,7 @@ internal fun MiniPlayer(state: PlaybackState, player: PlayerController, openPlay
     Column(Modifier.fillMaxWidth().background(Term.surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Term.divider))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -134,6 +136,7 @@ internal fun PlayerScreen(
     model: MainViewModel,
     accounts: AccountsState,
     openSignIn: () -> Unit,
+    openHelp: () -> Unit = {},
 ) {
     val track = state.current
     if (track == null) {
@@ -150,7 +153,7 @@ internal fun PlayerScreen(
         }
         return
     }
-    PlayerContent(state, track, model, accounts, openSignIn)
+    PlayerContent(state, track, model, accounts, openSignIn, openHelp)
 }
 
 @Composable
@@ -160,6 +163,7 @@ private fun PlayerContent(
     model: MainViewModel,
     accounts: AccountsState,
     openSignIn: () -> Unit,
+    openHelp: () -> Unit,
 ) {
     val player = model.player
     val preferences by model.mobile.preferences.collectAsStateWithLifecycle()
@@ -213,11 +217,16 @@ private fun PlayerContent(
     val accent = accentColorFromRgb(accentRgb)
     val displayTitle = state.radioTitle?.takeIf { it.isNotBlank() } ?: track.title
     val artist = track.artist
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var infoOpen by rememberSaveable { mutableStateOf(false) }
+    var lyricsOpen by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Term.bg)) {
         val tall = maxHeight >= 520.dp
-        Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            ModeGrid(preferences, model, Modifier.fillMaxWidth())
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TermButton("⋯ меню", { menuOpen = true })
+            }
             if (state.error != null || state.ytmFailure != null) {
                 ErrorPanel(state, track, model, accounts, openSignIn)
             }
@@ -237,7 +246,7 @@ private fun PlayerContent(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         textureRevision = textureRevision,
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
                     KaraokeLinesBlock(
                         load = lyrics,
                         position = position,
@@ -252,7 +261,6 @@ private fun PlayerContent(
                     MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
                     ProgressRow(state, position, player)
-                    AuxRow(state, player)
                 }
                 PlayerView.SideLyrics -> {
                     Row(
@@ -291,7 +299,6 @@ private fun PlayerContent(
                     MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
                     ProgressRow(state, position, player)
-                    AuxRow(state, player)
                 }
                 PlayerView.CoverOnly -> {
                     CoverStage(
@@ -308,7 +315,6 @@ private fun PlayerContent(
                     MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
                     ProgressRow(state, position, player)
-                    AuxRow(state, player)
                 }
                 PlayerView.Split -> {
                     CoverStage(
@@ -325,16 +331,37 @@ private fun PlayerContent(
                     MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
                     ProgressRow(state, position, player)
-                    AuxRow(state, player)
-                    PlayerExtras(model, track, details, state)
                 }
             }
         }
     }
+    if (menuOpen) {
+        PlayerMenuDialog(
+            model = model,
+            track = track,
+            details = details,
+            state = state,
+            openHelp = {
+                menuOpen = false
+                openHelp()
+            },
+            onInfo = {
+                menuOpen = false
+                infoOpen = true
+            },
+            onLyrics = {
+                menuOpen = false
+                lyricsOpen = true
+            },
+            onDismiss = { menuOpen = false },
+        )
+    }
+    if (infoOpen) InfoDialog(track, details, onDismiss = { infoOpen = false })
+    if (lyricsOpen) ExtrasLyricsDialog(model, track, state, onDismiss = { lyricsOpen = false })
 }
 
 @Composable
-private fun ModeGrid(
+internal fun ModeGrid(
     preferences: com.musiccli.android.PlayerPreferences,
     model: MainViewModel,
     modifier: Modifier = Modifier,
@@ -354,9 +381,9 @@ private fun ModeGrid(
             mobile.setVisualizer(preferences.visualizer.next())
         },
     )
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         cards.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { (label, value, action) ->
                     TermCard(
                         modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
@@ -364,7 +391,7 @@ private fun ModeGrid(
                     ) {
                         TermText(label, Term.dim, fontSize = 10, bold = true, maxLines = 1)
                         Spacer(Modifier.height(2.dp))
-                        TermText("$value ›", Term.text, fontSize = 13, bold = true, maxLines = 1)
+                        TermText("$value ›", Term.text, fontSize = 13, bold = true, maxLines = 2)
                     }
                 }
             }
@@ -381,10 +408,10 @@ private fun ErrorPanel(
     accounts: AccountsState,
     openSignIn: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         val message = state.error ?: state.ytmFailure?.message ?: "Ошибка воспроизведения."
         TermText(message, Term.lightRed, maxLines = 3, bold = true, fontSize = 13, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -414,9 +441,9 @@ private fun ErrorPanel(
 private fun MetadataBlock(track: PlayingTrack, state: PlaybackState, displayTitle: String) {
     val badge = state.audioFormat.badge()
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (track.artist.isNotBlank()) {
             TermText(
@@ -451,7 +478,7 @@ private fun TransportRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier.fillMaxWidth().padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -516,19 +543,18 @@ private fun TransportKey(
 }
 
 @Composable
-private fun AuxRow(state: PlaybackState, player: PlayerController, modifier: Modifier = Modifier) {
+internal fun PlaybackModeChips(state: PlaybackState, player: PlayerController, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(vertical = 1.dp),
+        modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val shuffleOn = state.shuffle
         TermChipButton(
             label = "⇉ перемешивание",
             onClick = { player.toggleShuffle() },
-            selected = shuffleOn,
+            selected = state.shuffle,
             color = Term.cyan,
-            minHeight = 40.dp,
+            minHeight = 44.dp,
         )
         val repeatOn = state.repeatMode != Player.REPEAT_MODE_OFF
         val repeatLabel = when (state.repeatMode) {
@@ -540,7 +566,7 @@ private fun AuxRow(state: PlaybackState, player: PlayerController, modifier: Mod
             onClick = { player.toggleRepeat() },
             selected = repeatOn,
             color = Term.cyan,
-            minHeight = 40.dp,
+            minHeight = 44.dp,
         )
     }
 }
@@ -558,7 +584,7 @@ private fun ProgressRow(
         (position.toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 1f)
     } else 0f
     Row(
-        modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TermText(formatPlayerTime(position), Term.timeText, fontSize = 12)
