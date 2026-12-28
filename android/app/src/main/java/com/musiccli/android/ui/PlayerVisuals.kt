@@ -12,10 +12,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -38,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musiccli.android.art.ArtRenderer
 import com.musiccli.android.art.AsciiFrame
 import com.musiccli.android.art.CoverMode as ArtCoverMode
@@ -56,8 +53,11 @@ import com.musiccli.android.playback.AudioSpectrum
 import com.musiccli.android.ui.term.AsciiFrameCanvas
 import com.musiccli.android.ui.term.Term
 import com.musiccli.android.ui.term.TermMono
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun Modifier.termClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
@@ -234,6 +234,33 @@ private fun buildFrame(
     return full
 }
 
+private val SPECTRUM_VISUALIZERS = setOf(
+    VisualizerMode.Bars,
+    VisualizerMode.Perimeter,
+    VisualizerMode.Scope,
+    VisualizerMode.Vectorscope,
+    VisualizerMode.Ring,
+)
+
+internal fun spectrumNeeded(playing: Boolean, visualizer: VisualizerMode, coverMode: ArtCoverMode): Boolean =
+    playing && (coverMode == ArtCoverMode.Cassette || visualizer in SPECTRUM_VISUALIZERS)
+
+internal fun artNeedsAnimation(
+    transitionT: Float,
+    angularVel: Float,
+    playing: Boolean,
+    mode: ArtCoverMode,
+    visualizer: VisualizerMode,
+): Boolean {
+    if (transitionT < 0.999f) return true
+    if (abs(angularVel) > 0.002f) return true
+    if (playing && mode != ArtCoverMode.StaticGlow) return true
+    return playing && (visualizer != VisualizerMode.Off || mode == ArtCoverMode.Cassette)
+}
+
+private const val FRAME_INTERVAL_NANOS = 33_000_000L
+private const val PIXEL_RASTER_SIZE = 128
+
 @Composable
 internal fun CoverStage(
     renderer: ArtRenderer,
@@ -245,22 +272,8 @@ internal fun CoverStage(
     artist: String,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 10.sp,
+    textureRevision: Long = 0L,
 ) {
-    val analysis by AudioSpectrum.snapshot.collectAsStateWithLifecycle()
-    val currentPlaying by rememberUpdatedState(playing)
-    val currentMode by rememberUpdatedState(mode)
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(renderer) {
-        var last = withFrameNanos { it }
-        while (true) {
-            val now = withFrameNanos { it }
-            val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.1)
-            last = now
-            renderer.update(dt, currentPlaying, currentMode)
-            tick++
-        }
-    }
-
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = remember(fontSize) {
@@ -298,32 +311,62 @@ internal fun CoverStage(
         if (layout != null && layout.ring) DotGlow(cols, rows) else null
     }
 
-    val frame = if (layout != null) {
-        remember(
-            tick, layout, mode, palette, visualizer, analysis, title, artist, renderer,
-        ) {
-            buildFrame(
-                cols, rows, layout, renderer, analysis, mode, palette, visualizer,
-                title, artist, scopeGlow, ringGlow,
-            )
-        }
-    } else null
+    var frame by remember { mutableStateOf<AsciiFrame?>(null) }
+    var pixelBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    val pixelBitmap: ImageBitmap? = if (
-        layout != null && palette == GlyphPalette.Pixel && mode != ArtCoverMode.Cassette
+    LaunchedEffect(
+        renderer, textureRevision, layout, mode, palette, visualizer, title, artist, playing,
+        scopeGlow, ringGlow,
     ) {
-        val px = 128
-        val bitmap = remember(tick, layout, mode, renderer.revision) {
-            val pixels = renderer.texture.raster(px, px, mode, renderer.angle)
-            if (pixels.isEmpty()) null
-            else Bitmap.createBitmap(pixels, px, px, Bitmap.Config.ARGB_8888).asImageBitmap()
+        if (layout == null) {
+            frame = null
+            pixelBitmap = null
+            return@LaunchedEffect
         }
-        bitmap
-    } else null
+        var last = 0L
+        var lastRender = 0L
+        var first = true
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = if (last == 0L) 0.0 else ((now - last) / 1_000_000_000.0).coerceIn(0.0, 0.1)
+            last = now
+            val animating = synchronized(renderer) {
+                artNeedsAnimation(renderer.transitionT, renderer.angularVel, playing, mode, visualizer)
+            }
+            if (!first && !animating) break
+            if (!first && now - lastRender < FRAME_INTERVAL_NANOS) {
+                synchronized(renderer) { renderer.update(dt, playing, mode) }
+                continue
+            }
+            val rendered = withContext(Dispatchers.Default) {
+                synchronized(renderer) {
+                    renderer.update(dt, playing, mode)
+                    val analysis = AudioSpectrum.snapshot.value
+                    val nextFrame = buildFrame(
+                        cols, rows, layout, renderer, analysis, mode, palette, visualizer,
+                        title, artist, scopeGlow, ringGlow,
+                    )
+                    val nextBitmap = if (palette == GlyphPalette.Pixel && mode != ArtCoverMode.Cassette) {
+                        val px = PIXEL_RASTER_SIZE
+                        val pixels = renderer.texture.raster(px, px, mode, renderer.angle)
+                        if (pixels.isEmpty()) null
+                        else Bitmap.createBitmap(pixels, px, px, Bitmap.Config.ARGB_8888).asImageBitmap()
+                    } else null
+                    nextFrame to nextBitmap
+                }
+            }
+            frame = rendered.first
+            pixelBitmap = rendered.second
+            lastRender = now
+            first = false
+        }
+    }
 
+    val shownFrame = frame
+    val shownBitmap = pixelBitmap
     Box(modifier.onSizeChanged { boxSize = it }) {
         if (layout != null) {
-            if (pixelBitmap != null) {
+            if (shownBitmap != null) {
                 val coverPxX = layout.coverX * cellW
                 val coverPxY = layout.coverY * cellH
                 val coverPxW = layout.coverW * cellW
@@ -335,15 +378,15 @@ internal fun CoverStage(
                 val yDp = with(density) { dstY.toDp() }
                 val sideDp = with(density) { side.toDp() }
                 Image(
-                    bitmap = pixelBitmap,
+                    bitmap = shownBitmap,
                     contentDescription = null,
                     modifier = Modifier.offset(x = xDp, y = yDp).size(sideDp),
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.Medium,
                 )
             }
-            if (frame != null) {
-                AsciiFrameCanvas(frame, Modifier.fillMaxSize(), fontSize)
+            if (shownFrame != null) {
+                AsciiFrameCanvas(shownFrame, Modifier.fillMaxSize(), fontSize)
             }
         }
     }
