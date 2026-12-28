@@ -151,6 +151,27 @@ class FftAnalyzer(sampleRate: Int) {
         }
     }
 
+    /** Clears buffers, pending samples and smoothed state. */
+    fun reset() {
+        synchronized(lock) {
+            ringL.fill(0f)
+            ringR.fill(0f)
+            writePos = 0
+            pendingHead = 0
+            pendingCount = 0
+            bands.fill(0f)
+            peaks.fill(0f)
+            scope.fill(0f)
+            xyX.fill(0f)
+            xyY.fill(0f)
+            waveMin.fill(0f)
+            waveMax.fill(0f)
+            bass = 0f
+            bassAvg = 0.05f
+            energy = 0f
+        }
+    }
+
     /** Feed interleaved 16-bit PCM (mono or stereo). */
     fun push(pcm: ShortArray, channels: Int) {
         if (channels <= 0) return
