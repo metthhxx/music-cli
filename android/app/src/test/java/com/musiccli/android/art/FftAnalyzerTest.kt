@@ -90,6 +90,29 @@ class FftAnalyzerTest {
         assertTrue("expected strong bass, got ${snap.bass}", snap.bass > 0.3f)
     }
 
+    @Test fun resetClearsBuffersPendingAndSmoothedState() {
+        val sr = 44_100
+        val analyzer = FftAnalyzer(sr)
+        val frames = 2048
+        val pcm = ShortArray(frames * 2)
+        for (i in 0 until frames) {
+            val s = (sin(2.0 * PI * 440.0 * i / sr) * 0.8 * 32767.0).toInt().toShort()
+            pcm[i * 2] = s
+            pcm[i * 2 + 1] = s
+        }
+        analyzer.push(pcm, 2)
+        val active = analyzer.update(0.05, true)
+        assertTrue(active.energy > 0f)
+        analyzer.push(pcm, 2)
+        analyzer.reset()
+        val snap = analyzer.update(0.05, true)
+        assertEquals(0f, snap.energy, 0f)
+        assertEquals(0f, snap.bass, 0f)
+        for (v in snap.bands) assertEquals(0f, v, 0f)
+        for (v in snap.peaks) assertEquals(0f, v, 0f)
+        for (v in snap.scope) assertEquals(0f, v, 0f)
+    }
+
     @Test fun monoPushAndPendingCapDrain() {
         val analyzer = FftAnalyzer(44_100)
         val pcm = ShortArray(20_000) { i ->
