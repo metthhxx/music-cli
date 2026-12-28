@@ -2,6 +2,7 @@
 
 - [Prime CD at 362d3feb9](https://github.com/voksed/prime-cd-music-player/tree/362d3feb9a9c97ae5ae871b0320ef7d5cd9e77ab) informed the streaming catalog, YouTube cookie authentication, playlist importer, lyrics and visualizations.
 - [my-music-cli at 8aa2e9754](https://github.com/sa1f3r/my-music-cli/tree/8aa2e9754f63e33364c30cb38910b83b4a744468) informed MediaSession task-removal and audio focus behavior.
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) — bundled Regular/Bold fonts under the SIL Open Font License 1.1 (OFL-1.1).
 
 ## MIT License
 
