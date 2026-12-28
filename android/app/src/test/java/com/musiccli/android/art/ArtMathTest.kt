@@ -127,6 +127,23 @@ class ArtMathTest {
         assertTrue(sampled.all { it in 0f..1f })
     }
 
+    @Test fun fromArgbCropsToCenterOfNonSquareImage() {
+        val w = 8
+        val h = 4
+        val red = rgb(255, 0, 0)
+        val blue = rgb(0, 0, 255)
+        val pixels = IntArray(w * h) { i -> if (i % w < 5) red else blue }
+        val tex = CoverTexture.fromArgb(pixels, w, h, 7L)
+        val midY = TEX_SIZE / 2
+        val left = (midY * TEX_SIZE + 10) * 3
+        val right = (midY * TEX_SIZE + TEX_SIZE - 11) * 3
+        assertTrue("left should be red, got ${tex.pixels[left]}, ${tex.pixels[left + 2]}",
+            tex.pixels[left] > tex.pixels[left + 2] + 0.5f)
+        assertTrue("right should be blue, got ${tex.pixels[right]}, ${tex.pixels[right + 2]}",
+            tex.pixels[right + 2] > tex.pixels[right] + 0.5f)
+        assertTrue("accent should be red", tex.accent[0] > tex.accent[1] && tex.accent[0] > tex.accent[2])
+    }
+
     @Test fun fromArgbProducesTextureWithFallbackAccents() {
         val w = 64
         val h = 32
