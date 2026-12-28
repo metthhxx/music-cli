@@ -54,6 +54,8 @@ internal data class CatalogState(
     val loading: Boolean = false,
     val submitted: Boolean = false,
     val error: String? = null,
+    val section: Int = 0,
+    val openPlaylistTitle: String? = null,
 )
 internal data class AccountsState(
     val signedIn: Set<AccountProvider> = emptySet(),
@@ -116,6 +118,7 @@ internal class MobileFeatures(
     private var importJob: Job? = null
     private var accountJob: Job? = null
     private var saveJob: Job? = null
+    private var accountGeneration = 0L
 
     init {
         scope.launch {
@@ -130,14 +133,27 @@ internal class MobileFeatures(
         catalogState.value = CatalogState(page = page)
     }
 
+    fun setCatalogSection(index: Int) {
+        catalogState.update { it.copy(section = index, openPlaylistTitle = null) }
+    }
+
     fun setQuery(query: String) { catalogState.update { it.copy(query = query) } }
 
     fun loadCatalog(action: CatalogAction, playlist: SourcePlaylist? = null) {
         val state = catalogState.value
         val source = provider(state.page) ?: return
-        if (action == CatalogAction.Search && state.query.isBlank()) return
+        val openTitle = if (action == CatalogAction.OpenPlaylist) playlist?.title else null
+        if (action == CatalogAction.Search && state.query.isBlank()) {
+            catalogState.update { it.copy(openPlaylistTitle = null) }
+            return
+        }
         catalogJob?.cancel()
-        catalogState.update { it.copy(loading = true, submitted = true, tracks = emptyList(), playlists = emptyList(), error = null) }
+        catalogState.update {
+            it.copy(
+                loading = true, submitted = true, tracks = emptyList(), playlists = emptyList(), error = null,
+                openPlaylistTitle = openTitle,
+            )
+        }
         catalogJob = scope.launch {
             try {
                 val (tracks, playlists) = withContext(Dispatchers.IO) {
@@ -196,10 +212,10 @@ internal class MobileFeatures(
             true
         }
 
-    fun yandexDeviceLogin(id: String, secret: String, after: () -> Unit) = changeAccount(AccountProvider.Yandex, after) {
+    fun yandexDeviceLogin(id: String, secret: String, after: () -> Unit) = changeAccount(AccountProvider.Yandex, after) { generation ->
         if (id.isBlank() || secret.isBlank()) throw SourceException("Введи Client ID и секрет своего OAuth-приложения.")
         val token = YandexDeviceLogin(id.trim(), secret.trim()).authorize { code ->
-            accountState.update { it.copy(deviceCode = code) }
+            if (generation == accountGeneration) accountState.update { it.copy(deviceCode = code) }
         }
         storeValidated(AccountProvider.Yandex, token)
         true
@@ -223,25 +239,33 @@ internal class MobileFeatures(
     }
 
     fun cancelAccount() {
-        if (accountState.value.deviceCode == null) return
+        accountGeneration++
         accountJob?.cancel()
+        accountJob = null
+        accountState.update { it.copy(busy = null, deviceCode = null, error = null) }
     }
 
-    private fun changeAccount(provider: AccountProvider, after: () -> Unit = {}, change: suspend () -> Boolean) {
+    private fun changeAccount(provider: AccountProvider, after: () -> Unit = {}, change: suspend (Long) -> Boolean) {
         if (accountJob?.isActive == true) return
+        val generation = ++accountGeneration
         accountState.update { it.copy(busy = provider, error = null, deviceCode = null) }
         accountJob = scope.launch {
             try {
-                val signedIn = change()
+                val signedIn = change(generation)
+                if (generation != accountGeneration) return@launch
                 PlaybackService.accountsChanged()
                 accountState.update { it.copy(signedIn = if (signedIn) it.signedIn + provider else it.signedIn - provider) }
                 after()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                accountState.update { it.copy(error = publicError(e, "Не удалось обновить аккаунт.")) }
+                if (generation == accountGeneration) {
+                    accountState.update { it.copy(error = publicError(e, "Не удалось обновить аккаунт.")) }
+                }
             } finally {
-                accountState.update { it.copy(busy = null, deviceCode = null) }
+                if (generation == accountGeneration) {
+                    accountState.update { it.copy(busy = null, deviceCode = null) }
+                }
             }
         }
     }
