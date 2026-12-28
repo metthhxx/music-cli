@@ -23,6 +23,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import com.musiccli.android.art.AsciiFrame
 import com.musiccli.android.art.CoverTexture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -145,6 +146,8 @@ fun rememberCoverTexture(artwork: Any?, trackId: Long): CoverTexture? {
                 val pixels = IntArray(w * h)
                 bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
                 CoverTexture.fromArgb(pixels, w, h, trackId)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
