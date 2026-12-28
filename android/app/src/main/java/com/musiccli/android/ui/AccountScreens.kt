@@ -34,10 +34,9 @@ import com.musiccli.android.ui.term.TermRow
 
 @Composable
 private fun SectionTitle(text: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         BasicText(
             text = text.uppercase(),
-            modifier = Modifier.padding(horizontal = 4.dp),
             style = TextStyle(
                 color = Term.muted,
                 fontFamily = TermMono,
@@ -47,7 +46,7 @@ private fun SectionTitle(text: String) {
             ),
             maxLines = 1,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Term.divider))
     }
 }
@@ -64,11 +63,11 @@ internal fun SettingsScreen(
 ) {
     val mobile = model.mobile
     val preferences by mobile.preferences.collectAsStateWithLifecycle()
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item { SectionTitle("Аккаунты") }
         accounts.error?.let { message ->
             item {
-                TermText(message, Term.yellow, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12, maxLines = 3)
+                TermText(message, Term.yellow, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 12, maxLines = 3)
             }
         }
         item {
@@ -96,8 +95,8 @@ internal fun SettingsScreen(
         if (playbackIssue != null) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     TermText(playbackIssue, Term.yellow, fontSize = 12, maxLines = 2)
                     TermButton(
@@ -122,7 +121,7 @@ internal fun SettingsScreen(
                 TermInfo(
                     "Динамическая тема требует Android 12+ — используется терминальная.",
                     Term.dim,
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -172,14 +171,14 @@ internal fun SettingsScreen(
             TermInfo(
                 "music-cli v${BuildConfig.VERSION_NAME} · Android",
                 Term.dim,
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
         item {
             TermInfo(
                 "Форк noobsera13-hash/music-cli (MIT)",
                 Term.dim,
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
         item {
