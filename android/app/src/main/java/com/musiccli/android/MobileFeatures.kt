@@ -43,6 +43,10 @@ import kotlinx.coroutines.withContext
 internal enum class CoverMode(val label: String) {
     Hd("HD"), Ascii("ASCII"), Pixel("Pixel"), Cassette("Кассета"), Bars("Спектр"), Spikes("Шипы"), Plasma("Плазма"),
 }
+internal enum class AppTheme(val label: String) {
+    Terminal("терминал"), Dynamic("динамическая");
+    fun next(): AppTheme = if (this == Terminal) Dynamic else Terminal
+}
 internal enum class StreamPage(val label: String) { Yandex("Яндекс"), Vk("VK"), Soundcloud("SoundCloud"), Radio("Радио"), Import("Импорт") }
 internal enum class CatalogAction { Search, Collection, Playlists, Recommendations, OpenPlaylist }
 
@@ -79,6 +83,7 @@ internal data class PlayerPreferences(
     val glyphPalette: GlyphPalette = GlyphPalette.Ascii,
     val visualizer: VisualizerMode = VisualizerMode.Bars,
     val playerView: PlayerView = PlayerView.CoverLyrics,
+    val theme: AppTheme = AppTheme.Terminal,
 )
 
 internal class MobileFeatures(
@@ -110,6 +115,7 @@ internal class MobileFeatures(
         glyphPalette = GlyphPalette.entries.firstOrNull { it.name == prefs.getString("glyph_palette", null) } ?: GlyphPalette.Ascii,
         visualizer = VisualizerMode.entries.firstOrNull { it.name == prefs.getString("visualizer", null) } ?: VisualizerMode.Bars,
         playerView = PlayerView.entries.firstOrNull { it.name == prefs.getString("player_view", null) } ?: PlayerView.CoverLyrics,
+        theme = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.Terminal,
     ))
     val preferences = preferenceState.asStateFlow()
     private val statusMessage = MutableStateFlow<String?>(null)
@@ -360,6 +366,11 @@ internal class MobileFeatures(
     fun setPlayerView(view: PlayerView) {
         prefs.edit().putString("player_view", view.name).apply()
         preferenceState.update { it.copy(playerView = view) }
+    }
+
+    fun setTheme(theme: AppTheme) {
+        prefs.edit().putString("theme", theme.name).apply()
+        preferenceState.update { it.copy(theme = theme) }
     }
 
     fun customCover(track: PlayingTrack): Uri? = prefs.getString(coverKey(track), null)?.let(Uri::parse)
