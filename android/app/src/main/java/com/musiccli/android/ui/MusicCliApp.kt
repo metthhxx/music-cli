@@ -2,6 +2,7 @@ package com.musiccli.android.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -21,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,9 +36,11 @@ import com.musiccli.android.UiTab
 import com.musiccli.android.accounts.AccountProvider
 import com.musiccli.android.playback.PlaybackState
 import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermAction
+import com.musiccli.android.ui.term.TermActions
 import com.musiccli.android.ui.term.TermButton
 import com.musiccli.android.ui.term.TermDialog
-import com.musiccli.android.ui.term.TermFooter
+import com.musiccli.android.ui.term.TermRadius
 import com.musiccli.android.ui.term.TermTab
 import com.musiccli.android.ui.term.TermTabsRow
 import com.musiccli.android.ui.term.TerminalPalette
@@ -70,23 +73,46 @@ internal fun MusicCliApp(
         if (scheme != null) dynamicTermPalette(scheme) else TerminalPalette
     }
     SideEffect { Term.applyPalette(palette) }
-    var signIn by remember { mutableStateOf<AccountProvider?>(null) }
+    var accountsOpen by remember { mutableStateOf(false) }
+    var accountsInitial by remember { mutableStateOf<AccountProvider?>(null) }
     var retryAfterSignIn by remember { mutableStateOf(false) }
     var helpOpen by remember { mutableStateOf(false) }
     var localSection by rememberSaveable { mutableStateOf(0) }
-    val openAccount: (AccountProvider) -> Unit = {
+    val openAccount: (AccountProvider?) -> Unit = {
         retryAfterSignIn = false
-        signIn = it
+        accountsInitial = it
+        accountsOpen = true
     }
     val openImport: () -> Unit = {
         localSection = 1
         model.selectTab(UiTab.Local)
     }
 
-    Column(
+    if (accountsOpen) {
+        AccountsScreen(
+            model = model,
+            accounts = accounts,
+            initial = accountsInitial,
+            onClose = {
+                retryAfterSignIn = false
+                accountsOpen = false
+                accountsInitial = null
+            },
+            afterConnect = {
+                val provider = accountsInitial
+                accountsOpen = false
+                accountsInitial = null
+                if (retryAfterSignIn) {
+                    retryAfterSignIn = false
+                    if (provider == AccountProvider.YouTube) model.submitYtmSearch()
+                    if (model.player.state.value.current?.source == "YTM") model.player.retryTrack()
+                }
+            },
+        )
+    } else Column(
         modifier = Modifier.fillMaxSize().background(Term.bg)
-            .safeDrawingPadding().imePadding().padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .safeDrawingPadding().imePadding().padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val tabs = remember {
             listOf(
@@ -107,16 +133,32 @@ internal fun MusicCliApp(
         )
 
         if (askNotifications) {
-            TermText("Разреши уведомления плеера.", Term.muted, fontSize = 13, maxLines = 2)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TermButton("Разрешить", grantNotifications)
-                TermButton("Позже", dismissNotifications, color = Term.muted)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Term.surface, RoundedCornerShape(TermRadius.md))
+                    .border(1.dp, Term.border, RoundedCornerShape(TermRadius.md))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TermText("Разреши уведомления плеера.", Term.muted, fontSize = 13, maxLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TermButton("Разрешить", grantNotifications, primary = true)
+                    TermButton("Позже", dismissNotifications)
+                }
             }
         }
         if (playback.connectionError != null) {
-            TermText(playback.connectionError, Term.yellow, fontSize = 13, maxLines = 2)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TermButton("Подключиться снова", model.player::connect)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Term.surface, RoundedCornerShape(TermRadius.md))
+                    .border(1.dp, Term.yellow, RoundedCornerShape(TermRadius.md))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TermText(playback.connectionError, Term.yellow, fontSize = 13, maxLines = 2)
+                TermButton("Подключиться снова", model.player::connect, primary = true)
             }
         }
 
@@ -132,18 +174,20 @@ internal fun MusicCliApp(
                 )
                 UiTab.YouTube -> YouTubeScreen(ytm, model, playback)
                 UiTab.Radio -> RadioScreen(model)
-                UiTab.Yandex -> CatalogScreen(model, StreamPage.Yandex, openSignIn = openAccount)
-                UiTab.SoundCloud -> CatalogScreen(model, StreamPage.Soundcloud, openSignIn = openAccount)
-                UiTab.Vk -> CatalogScreen(model, StreamPage.Vk, openSignIn = openAccount)
+                UiTab.Yandex -> CatalogScreen(model, StreamPage.Yandex, openSignIn = { openAccount(it) })
+                UiTab.SoundCloud -> CatalogScreen(model, StreamPage.Soundcloud, openSignIn = { openAccount(it) })
+                UiTab.Vk -> CatalogScreen(model, StreamPage.Vk, openSignIn = { openAccount(it) })
                 UiTab.Player -> PlayerScreen(state = playback, model = model, accounts = accounts, openSignIn = {
                     retryAfterSignIn = true
-                    signIn = AccountProvider.YouTube
+                    accountsInitial = AccountProvider.YouTube
+                    accountsOpen = true
                 })
                 UiTab.Settings -> SettingsScreen(
                     model = model,
                     accounts = accounts,
                     playback = playback,
-                    openSignIn = openAccount,
+                    openSignIn = { openAccount(it) },
+                    openAccounts = { openAccount(null) },
                     openHelp = { helpOpen = true },
                     openImport = openImport,
                 )
@@ -154,90 +198,63 @@ internal fun MusicCliApp(
             MiniPlayer(state = playback, player = model.player, openPlayer = { model.selectTab(UiTab.Player) })
         }
 
-        val hints = remember {
+        val actions = if (tab == UiTab.Player) {
             listOf(
-                "space" to "пауза",
-                "n" to "след",
-                "p" to "пред",
-                "tab" to "вид",
-                "v" to "обложка",
-                "g" to "палитра",
-                "e" to "визуализатор",
-                "z" to "перемешивание",
-                "r" to "повтор",
-                "?" to "справка",
-                "o" to "настройки",
+                TermAction("вид", { model.mobile.setPlayerView(preferences.playerView.next()) }),
+                TermAction("обложка", { model.mobile.setArtCoverMode(preferences.artCoverMode.next()) }),
+                TermAction("палитра", { model.mobile.setGlyphPalette(preferences.glyphPalette.next()) }),
+                TermAction("визуализатор", { model.mobile.setVisualizer(preferences.visualizer.next()) }),
+                TermAction("справка", { helpOpen = true }),
             )
-        }
-        TermFooter(
-            hints = hints,
-            onHint = { key ->
-                when (key) {
-                    "space" -> model.player.togglePlay()
-                    "n" -> model.player.next()
-                    "p" -> model.player.previous()
-                    "tab" -> model.mobile.setPlayerView(preferences.playerView.next())
-                    "v" -> model.mobile.setArtCoverMode(preferences.artCoverMode.next())
-                    "g" -> model.mobile.setGlyphPalette(preferences.glyphPalette.next())
-                    "e" -> model.mobile.setVisualizer(preferences.visualizer.next())
-                    "z" -> model.player.toggleShuffle()
-                    "r" -> model.player.toggleRepeat()
-                    "?" -> helpOpen = true
-                    "o" -> model.selectTab(if (tab == UiTab.Settings) UiTab.Local else UiTab.Settings)
+        } else {
+            buildList {
+                add(TermAction(if (playback.showPause) "пауза" else "плей", { model.player.togglePlay() }))
+                add(TermAction("пред", { model.player.previous() }))
+                add(TermAction("след", { model.player.next() }))
+                add(TermAction("справка", { helpOpen = true }))
+                if (tab == UiTab.Settings) {
+                    add(TermAction("локальные", { model.selectTab(UiTab.Local) }))
+                } else {
+                    add(TermAction("настройки", { model.selectTab(UiTab.Settings) }))
                 }
-            },
+            }
+        }
+        TermActions(
+            actions = actions,
             status = message,
             onStatusDismiss = model.mobile::dismissMessage,
             info = "Android · v${BuildConfig.VERSION_NAME}",
         )
     }
 
-    signIn?.let { provider ->
-        AccountDialog(
-            provider = provider,
-            state = accounts,
-            mobile = model.mobile,
-            afterConnect = {
-                signIn = null
-                if (retryAfterSignIn) {
-                    retryAfterSignIn = false
-                    if (provider == AccountProvider.YouTube) model.submitYtmSearch()
-                    if (model.player.state.value.current?.source == "YTM") model.player.retryTrack()
-                }
-            },
-            dismiss = {
-                retryAfterSignIn = false
-                signIn = null
-            },
-        )
-    }
-
     if (helpOpen) {
-        TermDialog(title = "Справка", onDismiss = { helpOpen = false }, border = Term.helpBorder) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TermText("  music-cli — управление", Color.White, bold = true, fontSize = 13)
+        TermDialog(
+            title = "Справка",
+            onDismiss = { helpOpen = false },
+            border = Term.border,
+            buttons = {
+                TermButton("Закрыть", { helpOpen = false }, primary = true, modifier = Modifier.fillMaxWidth())
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TermText("music-cli — управление", Term.text, bold = true, fontSize = 13)
                 val rules = listOf(
-                    "1–7 / o" to "вкладки и настройки",
-                    "space" to "пауза / продолжить",
-                    "-10 +10, ← →" to "перемотка на 10 секунд",
-                    "n / p" to "следующий / предыдущий трек",
-                    "tab" to "сменить вид плеера",
-                    "v / g / e" to "обложка / палитра / визуализатор",
-                    "z / r" to "перемешивание / повтор",
-                    "/" to "поиск",
-                    "o" to "настройки",
-                    "?" to "справка",
-                    "тап по строке" to "воспроизвести выбранный трек",
-                    "тап по кнопкам" to "действия на экране",
+                    "вкладки" to "верхняя строка табов",
+                    "пауза" to "кнопка в нижней панели / центр плеера",
+                    "−10 / +10" to "перемотка на 10 секунд (кнопки или таймлайн)",
+                    "пред / след" to "переключение треков",
+                    "вид / обложка" to "карточки режимов в плеере",
+                    "палитра / визуализатор" to "карточки режимов в плеере",
+                    "перемешивание / повтор" to "чипы под транспортом",
+                    "поиск" to "поле поиска на вкладке",
+                    "настройки" to "кнопка в нижней панели",
+                    "справка" to "эта страница",
                 )
                 for ((key, text) in rules) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TermText(key, Term.key, Modifier.weight(0.42f), fontSize = 12, bold = true, maxLines = 1)
                         TermText(text, Term.muted, Modifier.weight(0.58f), fontSize = 12, maxLines = 2)
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TermButton("Закрыть", { helpOpen = false }, color = Term.muted)
                 }
             }
         }
