@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,22 +76,16 @@ internal fun CatalogScreen(
             )
         }
     }
-    var section by rememberSaveable(page) { mutableStateOf(0) }
-    var openTitle by remember(page) { mutableStateOf<String?>(null) }
     val signedIn = provider in account.signedIn
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         TermSubTabs(
             items = tabs,
-            selected = section,
+            selected = state.section.coerceIn(0, tabs.lastIndex),
             activeColor = accent,
             onSelect = { index ->
-                section = index
-                val action = actions.getOrNull(index)
-                if (action != null) {
-                    openTitle = null
-                    mobile.loadCatalog(action)
-                }
+                mobile.setCatalogSection(index)
+                actions.getOrNull(index)?.let { mobile.loadCatalog(it) }
             },
         )
         TermSearchLine(
@@ -101,7 +94,6 @@ internal fun CatalogScreen(
             placeholder = "поиск треков",
             onSubmit = {
                 focus.clearFocus()
-                openTitle = null
                 mobile.loadCatalog(CatalogAction.Search)
             },
         )
@@ -122,14 +114,11 @@ internal fun CatalogScreen(
                 )
             }
         }
-        openTitle?.let { title ->
+        state.openPlaylistTitle?.let { title ->
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .termClickable {
-                        openTitle = null
-                        mobile.loadCatalog(CatalogAction.Playlists)
-                    }
+                    .termClickable { mobile.loadCatalog(CatalogAction.Playlists) }
                     .padding(vertical = 6.dp),
             ) {
                 TermText("← $title", Term.cyan, fontSize = 12)
@@ -146,19 +135,16 @@ internal fun CatalogScreen(
             )
             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.playlists.isNotEmpty()) {
-                    itemsIndexed(state.playlists, key = { _, playlist -> "p:${playlist.id}" }) { _, playlist ->
+                    itemsIndexed(state.playlists, key = { index, playlist -> "p:$index:${playlist.id}" }) { _, playlist ->
                         TermRow(
                             prefix = "▸ ",
                             label = playlist.title,
                             accent = accent,
-                            onClick = {
-                                openTitle = playlist.title
-                                mobile.loadCatalog(CatalogAction.OpenPlaylist, playlist)
-                            },
+                            onClick = { mobile.loadCatalog(CatalogAction.OpenPlaylist, playlist) },
                         )
                     }
                 }
-                itemsIndexed(state.tracks, key = { _, track -> "t:${track.id}" }) { index, track ->
+                itemsIndexed(state.tracks, key = { index, track -> "t:$index:${track.id}" }) { index, track ->
                     val playing = source != null && playback.current?.let {
                         it.source == source.provider.label && it.uri.lastPathSegment == track.id
                     } == true
