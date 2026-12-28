@@ -1,53 +1,40 @@
 package com.musiccli.android.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.musiccli.android.accounts.AccountProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musiccli.android.BuildConfig
 import com.musiccli.android.LibraryState
 import com.musiccli.android.MainViewModel
 import com.musiccli.android.SearchState
+import com.musiccli.android.StreamPage
 import com.musiccli.android.UiTab
+import com.musiccli.android.accounts.AccountProvider
 import com.musiccli.android.playback.PlaybackState
-import java.util.Locale
+import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermButton
+import com.musiccli.android.ui.term.TermDialog
+import com.musiccli.android.ui.term.TermFooter
+import com.musiccli.android.ui.term.TermTab
+import com.musiccli.android.ui.term.TermTabsRow
 
 @Composable
 internal fun MusicCliApp(
@@ -66,158 +53,170 @@ internal fun MusicCliApp(
     val message by model.mobile.message.collectAsStateWithLifecycle()
     var signIn by remember { mutableStateOf<AccountProvider?>(null) }
     var retryAfterSignIn by remember { mutableStateOf(false) }
+    var helpOpen by remember { mutableStateOf(false) }
+    var localSection by rememberSaveable { mutableStateOf(0) }
     val openAccount: (AccountProvider) -> Unit = {
         retryAfterSignIn = false
         signIn = it
     }
+    val openImport: () -> Unit = {
+        localSection = 1
+        model.selectTab(UiTab.Local)
+    }
+
     Column(
-        modifier = Modifier.fillMaxSize().background(TerminalBackground)
-            .safeDrawingPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().background(Term.bg)
+            .safeDrawingPadding().imePadding().padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = "music-cli v${BuildConfig.VERSION_NAME}",
-            modifier = Modifier.fillMaxWidth().background(TerminalSurface)
-                .border(1.dp, TerminalBorder).padding(horizontal = 10.dp, vertical = 8.dp)
-                .semantics { heading() },
-            color = TerminalGreen,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TerminalTab("Файлы", tab == UiTab.Local) { model.selectTab(UiTab.Local) }
-            TerminalTab("YouTube", tab == UiTab.YouTube) { model.selectTab(UiTab.YouTube) }
-            TerminalTab("Сервисы", tab == UiTab.Streams) { model.selectTab(UiTab.Streams) }
-            TerminalTab("Плеер", tab == UiTab.Player) { model.selectTab(UiTab.Player) }
-            TerminalTab("Настройки", tab == UiTab.Settings) { model.selectTab(UiTab.Settings) }
+        val tabs = remember {
+            listOf(
+                TermTab("1 локальные", "1 Лок"),
+                TermTab("2 youtube", "2 YT"),
+                TermTab("3 радио", "3 FM"),
+                TermTab("4 яндекс", "4 ЯМ"),
+                TermTab("5 soundcloud", "5 SC"),
+                TermTab("7 vk", "7 VK"),
+                TermTab("плеер", "♪"),
+                TermTab("настройки", "o"),
+            )
         }
+        TermTabsRow(
+            items = tabs,
+            selected = UiTab.entries.indexOf(tab),
+            onSelect = { index -> UiTab.entries.getOrNull(index)?.let(model::selectTab) },
+        )
 
         if (askNotifications) {
-            StatusPanel("Разреши уведомления плеера.", TerminalMuted) {
-                TerminalButton("Разрешить", grantNotifications)
-                TerminalButton("Позже", dismissNotifications, color = TerminalMuted)
+            TermText("Разреши уведомления плеера.", Term.muted, fontSize = 13, maxLines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TermButton("Разрешить", grantNotifications)
+                TermButton("Позже", dismissNotifications, color = Term.muted)
             }
         }
         if (playback.connectionError != null) {
-            StatusPanel(playback.connectionError, TerminalAmber) {
-                TerminalButton("Подключиться снова", model.player::connect)
+            TermText(playback.connectionError, Term.yellow, fontSize = 13, maxLines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TermButton("Подключиться снова", model.player::connect)
             }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                UiTab.Local -> LocalScreen(library, model, playback.connected, grantAudio)
-                UiTab.YouTube -> YouTubeScreen(ytm, model, playback.connected)
-                UiTab.Streams -> SourcesScreen(model, playback.connected, openAccount)
-                UiTab.Player -> PlayerScreen(playback, model, accounts, openSignIn = {
+                UiTab.Local -> LocalScreen(
+                    state = library,
+                    model = model,
+                    playback = playback,
+                    grantAudio = grantAudio,
+                    section = localSection,
+                    onSectionChange = { localSection = it },
+                )
+                UiTab.YouTube -> YouTubeScreen(ytm, model, playback)
+                UiTab.Radio -> RadioScreen(model)
+                UiTab.Yandex -> CatalogScreen(model, StreamPage.Yandex, openSignIn = openAccount)
+                UiTab.SoundCloud -> CatalogScreen(model, StreamPage.Soundcloud, openSignIn = openAccount)
+                UiTab.Vk -> CatalogScreen(model, StreamPage.Vk, openSignIn = openAccount)
+                UiTab.Player -> PlayerScreen(state = playback, model = model, accounts = accounts, openSignIn = {
                     retryAfterSignIn = true
                     signIn = AccountProvider.YouTube
                 })
-                UiTab.Settings -> SettingsScreen(accounts, preferences, model.mobile, openAccount,
-                    (model.player::retryTrack).takeIf { playback.error != null && playback.current?.source == "YTM" })
+                UiTab.Settings -> SettingsScreen(
+                    model = model,
+                    accounts = accounts,
+                    playback = playback,
+                    openSignIn = openAccount,
+                    openHelp = { helpOpen = true },
+                    openImport = openImport,
+                )
             }
         }
-        message?.let {
-            StatusPanel(it) { TerminalButton("Закрыть", model.mobile::dismissMessage) }
-        }
+
         if (tab != UiTab.Player) {
-            MiniPlayer(playback, model.player) { model.selectTab(UiTab.Player) }
+            MiniPlayer(state = playback, player = model.player, openPlayer = { model.selectTab(UiTab.Player) })
         }
-    }
-    signIn?.let { provider ->
-        AccountDialog(provider, accounts, model.mobile, afterConnect = {
-            signIn = null
-            if (retryAfterSignIn && model.player.state.value.current?.source == "YTM") model.player.retryTrack()
-        }, dismiss = { signIn = null })
-    }
-}
 
-@Composable
-private fun RowScope.TerminalTab(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-            .background(if (selected) TerminalSurface else TerminalBackground)
-            .border(1.dp, if (selected) TerminalGreen else TerminalBorder)
-            .selectable(selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text, color = if (selected) TerminalGreen else TerminalMuted,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-internal fun TerminalButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    color: Color = TerminalGreen,
-    description: String? = null,
-) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier.then(
-            if (description == null) Modifier else Modifier.semantics { contentDescription = description },
-        ),
-        enabled = enabled,
-        shape = RectangleShape,
-        border = BorderStroke(1.dp, if (enabled) TerminalBorder else TerminalSurface),
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = color, disabledContentColor = TerminalMuted.copy(alpha = 0.6f),
-        ),
-    ) {
-        Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@Composable
-internal fun StatusPanel(
-    message: String,
-    color: Color = TerminalMuted,
-    actions: (@Composable RowScope.() -> Unit)? = null,
-) {
-    Column(
-        Modifier.fillMaxWidth().background(TerminalSurface)
-            .border(1.dp, TerminalBorder).padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Text(message, color = color, style = MaterialTheme.typography.bodyMedium)
-        if (actions != null) {
-            Row(
-                Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                content = actions,
+        val hints = remember {
+            listOf(
+                "space" to "пауза",
+                "n" to "след",
+                "p" to "пред",
+                "tab" to "вид",
+                "v" to "обложка",
+                "g" to "палитра",
+                "e" to "визуализатор",
+                "?" to "справка",
+                "o" to "настройки",
             )
         }
+        TermFooter(
+            hints = hints,
+            onHint = { key ->
+                when (key) {
+                    "space" -> model.player.togglePlay()
+                    "n" -> model.player.next()
+                    "p" -> model.player.previous()
+                    "tab" -> model.mobile.setPlayerView(preferences.playerView.next())
+                    "v" -> model.mobile.setArtCoverMode(preferences.artCoverMode.next())
+                    "g" -> model.mobile.setGlyphPalette(preferences.glyphPalette.next())
+                    "e" -> model.mobile.setVisualizer(preferences.visualizer.next())
+                    "?" -> helpOpen = true
+                    "o" -> model.selectTab(if (tab == UiTab.Settings) UiTab.Local else UiTab.Settings)
+                }
+            },
+            status = message,
+            onStatusDismiss = model.mobile::dismissMessage,
+            info = "Android · v${BuildConfig.VERSION_NAME}",
+        )
     }
-}
 
-@Composable
-internal fun LoadingIndicator(text: String) {
-    Row(
-        Modifier.padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-        Text(text, color = TerminalCyan, style = MaterialTheme.typography.bodyMedium)
+    signIn?.let { provider ->
+        AccountDialog(
+            provider = provider,
+            state = accounts,
+            mobile = model.mobile,
+            afterConnect = {
+                signIn = null
+                if (retryAfterSignIn) {
+                    retryAfterSignIn = false
+                    if (provider == AccountProvider.YouTube) model.submitYtmSearch()
+                    if (model.player.state.value.current?.source == "YTM") model.player.retryTrack()
+                }
+            },
+            dismiss = {
+                retryAfterSignIn = false
+                signIn = null
+            },
+        )
     }
-}
 
-internal fun clockText(durationMs: Long): String {
-    val seconds = durationMs.coerceAtLeast(0) / 1000
-    return if (seconds >= 3600) {
-        String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-    } else {
-        String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+    if (helpOpen) {
+        TermDialog(title = "Справка", onDismiss = { helpOpen = false }, border = Term.helpBorder) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TermText("  music-cli — управление", Color.White, bold = true, fontSize = 13)
+                val rules = listOf(
+                    "1–7 / o" to "вкладки и настройки",
+                    "space" to "пауза / продолжить",
+                    "-10 +10, ← →" to "перемотка на 10 секунд",
+                    "n / p" to "следующий / предыдущий трек",
+                    "tab" to "сменить вид плеера",
+                    "v / g / e" to "обложка / палитра / визуализатор",
+                    "z / r" to "перемешивание / повтор",
+                    "/" to "поиск",
+                    "o" to "настройки",
+                    "?" to "справка",
+                    "тап по строке" to "воспроизвести выбранный трек",
+                    "тап по кнопкам" to "действия на экране",
+                )
+                for ((key, text) in rules) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TermText(key, Term.key, Modifier.weight(0.42f), fontSize = 12, bold = true, maxLines = 1)
+                        TermText(text, Term.muted, Modifier.weight(0.58f), fontSize = 12, maxLines = 2)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TermButton("Закрыть", { helpOpen = false }, color = Term.muted)
+                }
+            }
+        }
     }
 }
