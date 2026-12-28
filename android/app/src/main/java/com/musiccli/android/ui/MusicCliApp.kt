@@ -111,8 +111,8 @@ internal fun MusicCliApp(
         )
     } else Column(
         modifier = Modifier.fillMaxSize().background(Term.bg)
-            .safeDrawingPadding().imePadding().padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .safeDrawingPadding().imePadding().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val tabs = remember {
             listOf(
@@ -138,8 +138,8 @@ internal fun MusicCliApp(
                     .fillMaxWidth()
                     .background(Term.surface, RoundedCornerShape(TermRadius.md))
                     .border(1.dp, Term.border, RoundedCornerShape(TermRadius.md))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TermText("Разреши уведомления плеера.", Term.muted, fontSize = 13, maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -154,8 +154,8 @@ internal fun MusicCliApp(
                     .fillMaxWidth()
                     .background(Term.surface, RoundedCornerShape(TermRadius.md))
                     .border(1.dp, Term.yellow, RoundedCornerShape(TermRadius.md))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TermText(playback.connectionError, Term.yellow, fontSize = 13, maxLines = 2)
                 TermButton("Подключиться снова", model.player::connect, primary = true)
@@ -177,11 +177,17 @@ internal fun MusicCliApp(
                 UiTab.Yandex -> CatalogScreen(model, StreamPage.Yandex, openSignIn = { openAccount(it) })
                 UiTab.SoundCloud -> CatalogScreen(model, StreamPage.Soundcloud, openSignIn = { openAccount(it) })
                 UiTab.Vk -> CatalogScreen(model, StreamPage.Vk, openSignIn = { openAccount(it) })
-                UiTab.Player -> PlayerScreen(state = playback, model = model, accounts = accounts, openSignIn = {
-                    retryAfterSignIn = true
-                    accountsInitial = AccountProvider.YouTube
-                    accountsOpen = true
-                })
+                UiTab.Player -> PlayerScreen(
+                    state = playback,
+                    model = model,
+                    accounts = accounts,
+                    openSignIn = {
+                        retryAfterSignIn = true
+                        accountsInitial = AccountProvider.YouTube
+                        accountsOpen = true
+                    },
+                    openHelp = { helpOpen = true },
+                )
                 UiTab.Settings -> SettingsScreen(
                     model = model,
                     accounts = accounts,
@@ -199,13 +205,7 @@ internal fun MusicCliApp(
         }
 
         val actions = if (tab == UiTab.Player) {
-            listOf(
-                TermAction("вид", { model.mobile.setPlayerView(preferences.playerView.next()) }),
-                TermAction("обложка", { model.mobile.setArtCoverMode(preferences.artCoverMode.next()) }),
-                TermAction("палитра", { model.mobile.setGlyphPalette(preferences.glyphPalette.next()) }),
-                TermAction("визуализатор", { model.mobile.setVisualizer(preferences.visualizer.next()) }),
-                TermAction("справка", { helpOpen = true }),
-            )
+            emptyList()
         } else {
             buildList {
                 add(TermAction(if (playback.showPause) "пауза" else "плей", { model.player.togglePlay() }))
@@ -236,16 +236,14 @@ internal fun MusicCliApp(
                 TermButton("Закрыть", { helpOpen = false }, primary = true, modifier = Modifier.fillMaxWidth())
             },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TermText("music-cli — управление", Term.text, bold = true, fontSize = 13)
                 val rules = listOf(
                     "вкладки" to "верхняя строка табов",
                     "пауза" to "кнопка в нижней панели / центр плеера",
                     "−10 / +10" to "перемотка на 10 секунд (кнопки или таймлайн)",
                     "пред / след" to "переключение треков",
-                    "вид / обложка" to "карточки режимов в плеере",
-                    "палитра / визуализатор" to "карточки режимов в плеере",
-                    "перемешивание / повтор" to "чипы под транспортом",
+                    "меню плеера" to "кнопка «⋯ меню» вверху плеера",
                     "поиск" to "поле поиска на вкладке",
                     "настройки" to "кнопка в нижней панели",
                     "справка" to "эта страница",
