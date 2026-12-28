@@ -1,5 +1,6 @@
 package com.musiccli.android.ui
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +22,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.musiccli.android.AppTheme
 import com.musiccli.android.BuildConfig
 import com.musiccli.android.LibraryState
 import com.musiccli.android.MainViewModel
@@ -35,6 +40,8 @@ import com.musiccli.android.ui.term.TermDialog
 import com.musiccli.android.ui.term.TermFooter
 import com.musiccli.android.ui.term.TermTab
 import com.musiccli.android.ui.term.TermTabsRow
+import com.musiccli.android.ui.term.TerminalPalette
+import com.musiccli.android.ui.term.dynamicTermPalette
 
 @Composable
 internal fun MusicCliApp(
@@ -51,6 +58,18 @@ internal fun MusicCliApp(
     val accounts by model.mobile.account.collectAsStateWithLifecycle()
     val preferences by model.mobile.preferences.collectAsStateWithLifecycle()
     val message by model.mobile.message.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scheme = remember(preferences.theme) {
+        if (preferences.theme == AppTheme.Dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            dynamicDarkColorScheme(context)
+        } else {
+            null
+        }
+    }
+    val palette = remember(preferences.theme, scheme) {
+        if (scheme != null) dynamicTermPalette(scheme) else TerminalPalette
+    }
+    SideEffect { Term.applyPalette(palette) }
     var signIn by remember { mutableStateOf<AccountProvider?>(null) }
     var retryAfterSignIn by remember { mutableStateOf(false) }
     var helpOpen by remember { mutableStateOf(false) }
