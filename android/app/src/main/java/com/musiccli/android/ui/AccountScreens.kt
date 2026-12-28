@@ -8,94 +8,240 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musiccli.android.AccountsState
-import com.musiccli.android.CoverMode
+import com.musiccli.android.BuildConfig
+import com.musiccli.android.MainViewModel
 import com.musiccli.android.MobileFeatures
-import com.musiccli.android.PlayerPreferences
 import com.musiccli.android.accounts.AccountProvider
+import com.musiccli.android.playback.PlaybackState
 import com.musiccli.android.accounts.YandexDeviceLogin
+import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermButton
+import com.musiccli.android.ui.term.TermDialog
+import com.musiccli.android.ui.term.TermInfo
+import com.musiccli.android.ui.term.TermMono
+import com.musiccli.android.ui.term.TermRow
 import com.musiccli.android.ytm.YtmClient
 import com.musiccli.android.ytm.YtmSession
 
 @Composable
-internal fun SettingsScreen(
-    state: AccountsState,
-    preferences: PlayerPreferences,
-    mobile: MobileFeatures,
-    openAccount: (AccountProvider) -> Unit,
-    retryYouTube: (() -> Unit)?,
+internal fun TermField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    password: Boolean = false,
+    placeholder: String = "",
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Аккаунты", style = MaterialTheme.typography.titleLarge)
-        state.error?.let { StatusPanel(it, TerminalAmber) }
-        for (provider in AccountProvider.entries) {
-            val connected = provider in state.signedIn
-            val note = if (connected) "Аккаунт подключён" else if (provider == AccountProvider.YouTube) "Гостевой режим" else "Аккаунт не подключён"
-            StatusPanel("${provider.label} · $note") {
-                TerminalButton(if (connected) "Сменить" else "Войти", { openAccount(provider) }, enabled = state.busy == null)
-                if (provider == AccountProvider.YouTube && retryYouTube != null) {
-                    TerminalButton("Повторить", retryYouTube, enabled = state.busy == null)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (label.isNotEmpty()) {
+            BasicText(
+                text = label,
+                style = TextStyle(color = Term.muted, fontFamily = TermMono, fontSize = 11.sp),
+                maxLines = 1,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 36.dp)
+                .background(Term.bg)
+                .border(1.dp, if (enabled) Term.border else Term.far)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            enabled = enabled,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = if (enabled) Term.text else Term.dim,
+                fontFamily = TermMono,
+                fontSize = 13.sp,
+            ),
+            cursorBrush = SolidColor(Term.cyan),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty() && placeholder.isNotEmpty()) {
+                        BasicText(
+                            text = placeholder,
+                            style = TextStyle(color = Term.auxDim, fontFamily = TermMono, fontSize = 13.sp),
+                            maxLines = 1,
+                        )
+                    }
+                    inner()
                 }
-                if (connected) TerminalButton("Выйти", { mobile.logout(provider) }, enabled = state.busy == null)
-            }
-        }
-        Text("Оформление", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TerminalButton("Terminal", { mobile.setRetro(false) }, color = if (!preferences.retro) TerminalGreen else TerminalMuted)
-            TerminalButton("Retro", { mobile.setRetro(true) }, color = if (preferences.retro) TerminalGreen else TerminalMuted)
-        }
-        CoverModeChooser(preferences.coverMode, mobile::setCoverMode)
+            },
+        )
     }
 }
 
 @Composable
-internal fun CoverModeChooser(selected: CoverMode, onSelect: (CoverMode) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Вид обложки", color = TerminalCyan, style = MaterialTheme.typography.titleSmall)
-        CoverMode.entries.chunked(3).forEach { group ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                group.forEach { mode ->
-                    TerminalButton(mode.label, { onSelect(mode) }, Modifier.weight(1f),
-                        color = if (mode == selected) TerminalGreen else TerminalMuted)
+private fun SectionTitle(text: String) {
+    BasicText(
+        text = text,
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+        style = TextStyle(color = Color.White, fontFamily = TermMono, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+        maxLines = 1,
+    )
+}
+
+@Composable
+internal fun SettingsScreen(
+    model: MainViewModel,
+    accounts: AccountsState,
+    playback: PlaybackState,
+    openSignIn: (AccountProvider) -> Unit,
+    openHelp: () -> Unit,
+    openImport: () -> Unit,
+) {
+    val mobile = model.mobile
+    val preferences by mobile.preferences.collectAsStateWithLifecycle()
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item { SectionTitle("Аккаунты") }
+        accounts.error?.let { message ->
+            item {
+                TermText(message, Term.yellow, Modifier.padding(horizontal = 6.dp, vertical = 4.dp), fontSize = 12, maxLines = 3)
+            }
+        }
+        for (provider in AccountProvider.entries) {
+            item {
+                val connected = provider in accounts.signedIn
+                TermRow(
+                    prefix = "  ",
+                    label = "${provider.label} · ${if (connected) "подключён" else "не выполнен вход"}",
+                    playing = connected,
+                    accent = Term.green,
+                    onClick = { openSignIn(provider) },
+                )
+            }
+        }
+        val playbackIssue = playback.connectionError ?: playback.error
+        if (playbackIssue != null) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TermText(playbackIssue, Term.yellow, fontSize = 12, maxLines = 2)
+                    TermButton(
+                        if (playback.connectionError != null) "Подключиться снова" else "Повторить",
+                        { if (playback.connectionError != null) model.player.connect() else model.player.retryTrack() },
+                    )
                 }
             }
+        }
+        item { SectionTitle("Оформление") }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Обложка · ${coverModeLabel(preferences.artCoverMode)}",
+                right = "›",
+                onClick = { mobile.setArtCoverMode(preferences.artCoverMode.next()) },
+            )
+        }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Палитра · ${glyphPaletteLabel(preferences.glyphPalette)}",
+                right = "›",
+                onClick = { mobile.setGlyphPalette(preferences.glyphPalette.next()) },
+            )
+        }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Визуализатор · ${visualizerLabel(preferences.visualizer)}",
+                right = "›",
+                onClick = { mobile.setVisualizer(preferences.visualizer.next()) },
+            )
+        }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Вид плеера · ${preferences.playerView.label}",
+                right = "›",
+                onClick = { mobile.setPlayerView(preferences.playerView.next()) },
+            )
+        }
+        item { SectionTitle("Плейлисты") }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Импорт плейлистов",
+                right = "F7",
+                onClick = openImport,
+            )
+        }
+        item { SectionTitle("О программе") }
+        item {
+            TermInfo(
+                "music-cli v${BuildConfig.VERSION_NAME} · Android",
+                Term.dim,
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        item {
+            TermInfo(
+                "Форк noobsera13-hash/music-cli (MIT)",
+                Term.dim,
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        item {
+            TermRow(
+                prefix = "  ",
+                label = "Справка (?)",
+                right = "?",
+                onClick = openHelp,
+            )
         }
     }
 }
 
 @Composable
 internal fun AccountDialog(
-    provider: AccountProvider, state: AccountsState, mobile: MobileFeatures,
-    afterConnect: () -> Unit, dismiss: () -> Unit,
+    provider: AccountProvider,
+    state: AccountsState,
+    mobile: MobileFeatures,
+    afterConnect: () -> Unit,
+    dismiss: () -> Unit,
 ) {
     var credential by remember(provider) { mutableStateOf("") }
     var web by remember(provider) { mutableStateOf(false) }
@@ -105,6 +251,14 @@ internal fun AccountDialog(
     val browser = LocalUriHandler.current
     val isYouTube = provider == AccountProvider.YouTube
     val progress = state.busy == provider
+    val code = state.deviceCode
+    val connected = provider in state.signedIn
+    val border = when (provider) {
+        AccountProvider.YouTube -> Term.ytmAccent
+        AccountProvider.Yandex -> Term.yellow
+        AccountProvider.Vk -> Term.vkBlue
+        AccountProvider.Soundcloud -> Term.scAccent
+    }
     if (web) {
         YouTubeLoginWeb(onCookie = { cookies ->
             credential = cookies
@@ -114,60 +268,121 @@ internal fun AccountDialog(
         return
     }
 
-    AlertDialog(
-        onDismissRequest = {
+    TermDialog(
+        title = "Вход · ${provider.label}",
+        onDismiss = {
             if (state.deviceCode != null) mobile.cancelAccount()
             dismiss()
         },
-        title = { Text("Вход · ${provider.label}") },
-        text = {
-            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val code = state.deviceCode
-                if (device && code != null) {
-                    Text("Введи этот код на странице Яндекс ID.")
-                    SelectionContainer { Text(code, color = TerminalGreen, style = MaterialTheme.typography.headlineSmall) }
-                    TerminalButton("Открыть Яндекс ID", { browser.openUri(YandexDeviceLogin.VERIFY_URL) })
-                } else if (device) {
-                    Text("Нужны Client ID и секрет твоего приложения Яндекс OAuth с доступом к Музыке.")
-                    OutlinedTextField(id, { id = it }, label = { Text("Client ID") }, singleLine = true)
-                    OutlinedTextField(secret, { secret = it }, label = { Text("Секрет клиента") },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                    TerminalButton("Вставить токен", { device = false }, enabled = !progress)
-                } else {
-                    if (isYouTube) {
-                        TerminalButton("Открыть вход Google", { web = true }, enabled = !progress)
-                        Text("Можно вставить заголовок Cookie своей сессии music.youtube.com.")
-                    } else {
-                        Text(if (provider == AccountProvider.Vk) "Вставь токен VK с разрешением на аудио."
-                            else "Вставь токен Яндекс OAuth с доступом к Музыке.")
-                    }
-                    OutlinedTextField(credential, { credential = it.take(24_000) },
-                        label = { Text(if (isYouTube) "Cookie" else "Токен") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), enabled = !progress)
+        border = border,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (connected) {
+                TermText("Аккаунт подключён", Term.green, fontSize = 12)
+            }
+            if (device && code != null) {
+                TermText("Введи этот код на странице Яндекс ID.", Term.muted, fontSize = 12, maxLines = 2)
+                SelectionContainer {
+                    TermText(code, Term.green, bold = true, fontSize = 24, maxLines = 1)
+                }
+                TermText(YandexDeviceLogin.VERIFY_URL, Term.cyan, fontSize = 12, maxLines = 1)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermButton("Открыть Яндекс ID", { browser.openUri(YandexDeviceLogin.VERIFY_URL) })
+                    if (progress) TermButton("Отмена", { mobile.cancelAccount() }, color = Term.muted)
+                }
+            } else if (device) {
+                TermText(
+                    "Нужны Client ID и секрет твоего приложения Яндекс OAuth с доступом к Музыке.",
+                    Term.muted,
+                    fontSize = 12,
+                    maxLines = 3,
+                )
+                TermField(id, { id = it }, "Client ID", enabled = !progress)
+                TermField(secret, { secret = it }, "Секрет клиента", enabled = !progress, password = true)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermButton(
+                        "Получить код",
+                        { mobile.yandexDeviceLogin(id, secret, afterConnect) },
+                        enabled = !progress && id.isNotBlank() && secret.isNotBlank(),
+                    )
+                    TermButton("Вставить токен", { device = false }, enabled = !progress, color = Term.muted)
+                }
+            } else {
+                val hint = when (provider) {
+                    AccountProvider.Vk -> "Вставь URL из blank.html#access_token=… или сам токен"
+                    AccountProvider.Soundcloud -> "Вставь oauth_token из cookie soundcloud.com"
+                    AccountProvider.YouTube -> "Можно вставить заголовок Cookie своей сессии music.youtube.com."
+                    AccountProvider.Yandex -> "Вставь токен Яндекс OAuth с доступом к Музыке."
+                }
+                if (isYouTube) {
+                    TermButton("Открыть вход Google", { web = true }, enabled = !progress)
+                }
+                TermText(hint, Term.muted, fontSize = 12, maxLines = 3)
+                TermField(
+                    value = credential,
+                    onValueChange = { credential = it.take(24_000) },
+                    label = if (isYouTube) "Cookie" else "Токен",
+                    enabled = !progress,
+                    password = true,
+                    placeholder = if (isYouTube) "заголовок Cookie" else "токен",
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermButton(
+                        "Войти",
+                        { mobile.signIn(provider, credential, afterConnect) },
+                        enabled = !progress && credential.isNotBlank(),
+                    )
                     if (provider == AccountProvider.Yandex) {
-                        TerminalButton("Войти по коду устройства", { device = true }, enabled = !progress)
+                        TermButton(
+                            "Войти по коду устройства",
+                            { device = true },
+                            enabled = !progress,
+                            color = Term.muted,
+                        )
                     }
                 }
-                if (progress) LoadingIndicator(if (code == null) "Подключаю аккаунт…" else "Жду подтверждения…")
-                state.error?.let { Text(it, color = TerminalAmber) }
             }
-        },
-        confirmButton = {
-            if (device) {
-                TerminalButton("Получить код", { mobile.yandexDeviceLogin(id, secret, afterConnect) },
-                    enabled = !progress && id.isNotBlank() && secret.isNotBlank())
-            } else {
-                TerminalButton("Подключить", { mobile.signIn(provider, credential, afterConnect) },
-                    enabled = !progress && credential.isNotBlank())
+            if (progress) {
+                TermText(
+                    if (code == null) "проверяю…" else "жду подтверждения…",
+                    Term.cyan,
+                    fontSize = 12,
+                )
             }
-        },
-        dismissButton = {
-            TerminalButton(if (isYouTube && provider !in state.signedIn) "Гостевой режим" else "Закрыть", {
-                if (state.deviceCode != null) mobile.cancelAccount()
-                dismiss()
-            })
-        },
-    )
+            state.error?.let { TermText(it, Term.yellow, fontSize = 12, maxLines = 3) }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (connected) {
+                    TermButton(
+                        "Выйти",
+                        { mobile.logout(provider) },
+                        enabled = state.busy == null,
+                        color = Term.lightRed,
+                    )
+                }
+                TermButton(
+                    if (isYouTube && !connected) "Гостевой режим" else "Закрыть",
+                    {
+                        if (state.deviceCode != null) mobile.cancelAccount()
+                        dismiss()
+                    },
+                    color = Term.muted,
+                )
+            }
+        }
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -218,19 +433,30 @@ private fun YouTubeLoginWeb(onCookie: (String) -> Unit, dismiss: () -> Unit) {
 
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler { if (view.canGoBack()) view.goBack() else dismiss() }
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TerminalButton("Закрыть", dismiss)
-                    Text("Вход Google", modifier = Modifier.padding(vertical = 12.dp), color = TerminalCyan)
+        Box(Modifier.fillMaxSize().background(Term.bg).padding(8.dp)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermButton("Закрыть", dismiss, color = Term.muted)
+                    TermText("Вход Google", Term.cyan, fontSize = 13, bold = true)
                 }
                 AndroidView(factory = { view }, modifier = Modifier.weight(1f).fillMaxWidth())
-                Text("Если Google отклонит встроенный вход, закрой окно и вставь Cookie своей сессии.",
-                    modifier = Modifier.padding(8.dp), color = TerminalMuted, style = MaterialTheme.typography.bodySmall)
+                TermText(
+                    "Если Google отклонит встроенный вход, закрой окно и вставь Cookie своей сессии.",
+                    Term.muted,
+                    Modifier.padding(8.dp),
+                    fontSize = 11,
+                    maxLines = 3,
+                )
             }
         }
     }
 }
 
 private fun allowed(uri: Uri): Boolean =
-    uri.scheme == "https" && uri.host in setOf("accounts.google.com", "music.youtube.com", "www.youtube.com", "consent.youtube.com", "consent.google.com")
+    uri.scheme == "https" && uri.host in setOf(
+        "accounts.google.com", "music.youtube.com", "www.youtube.com",
+        "consent.youtube.com", "consent.google.com",
+    )
