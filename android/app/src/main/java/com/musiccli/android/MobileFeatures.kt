@@ -5,6 +5,9 @@ import android.net.Uri
 import com.musiccli.android.accounts.AccountProvider
 import com.musiccli.android.accounts.SecureAccountStore
 import com.musiccli.android.accounts.YandexDeviceLogin
+import com.musiccli.android.art.CoverMode as ArtCoverMode
+import com.musiccli.android.art.GlyphPalette
+import com.musiccli.android.art.VisualizerMode
 import com.musiccli.android.library.LocalTrack
 import com.musiccli.android.library.OfflineSaver
 import com.musiccli.android.library.PlaylistImporter
@@ -21,6 +24,7 @@ import com.musiccli.android.sources.SourceException
 import com.musiccli.android.sources.SourcePlaylist
 import com.musiccli.android.sources.SourceTrack
 import com.musiccli.android.sources.StreamingSource
+import com.musiccli.android.ui.player.PlayerView
 import com.musiccli.android.ytm.YtmException
 import com.musiccli.android.ytm.YtmSession
 import java.security.MessageDigest
@@ -39,7 +43,7 @@ import kotlinx.coroutines.withContext
 internal enum class CoverMode(val label: String) {
     Hd("HD"), Ascii("ASCII"), Pixel("Pixel"), Cassette("Кассета"), Bars("Спектр"), Spikes("Шипы"), Plasma("Плазма"),
 }
-internal enum class StreamPage(val label: String) { Yandex("Яндекс"), Vk("VK"), Radio("Радио"), Import("Импорт") }
+internal enum class StreamPage(val label: String) { Yandex("Яндекс"), Vk("VK"), Soundcloud("SoundCloud"), Radio("Радио"), Import("Импорт") }
 internal enum class CatalogAction { Search, Collection, Playlists, Recommendations, OpenPlaylist }
 
 internal data class CatalogState(
@@ -65,7 +69,15 @@ internal data class ImportState(
     val loading: Boolean = false,
     val error: String? = null,
 )
-internal data class PlayerPreferences(val retro: Boolean = false, val coverMode: CoverMode = CoverMode.Hd, val coverRevision: Int = 0)
+internal data class PlayerPreferences(
+    val retro: Boolean = false,
+    val coverMode: CoverMode = CoverMode.Hd,
+    val coverRevision: Int = 0,
+    val artCoverMode: ArtCoverMode = ArtCoverMode.Disc,
+    val glyphPalette: GlyphPalette = GlyphPalette.Ascii,
+    val visualizer: VisualizerMode = VisualizerMode.Bars,
+    val playerView: PlayerView = PlayerView.CoverLyrics,
+)
 
 internal class MobileFeatures(
     private val context: Context,
@@ -90,7 +102,12 @@ internal class MobileFeatures(
     private val importing = MutableStateFlow(ImportState())
     val importState = importing.asStateFlow()
     private val preferenceState = MutableStateFlow(PlayerPreferences(
-        prefs.getBoolean("retro", false), CoverMode.entries.firstOrNull { it.name == prefs.getString("cover_mode", null) } ?: CoverMode.Hd,
+        retro = prefs.getBoolean("retro", false),
+        coverMode = CoverMode.entries.firstOrNull { it.name == prefs.getString("cover_mode", null) } ?: CoverMode.Hd,
+        artCoverMode = ArtCoverMode.entries.firstOrNull { it.name == prefs.getString("art_cover_mode", null) } ?: ArtCoverMode.Disc,
+        glyphPalette = GlyphPalette.entries.firstOrNull { it.name == prefs.getString("glyph_palette", null) } ?: GlyphPalette.Ascii,
+        visualizer = VisualizerMode.entries.firstOrNull { it.name == prefs.getString("visualizer", null) } ?: VisualizerMode.Bars,
+        playerView = PlayerView.entries.firstOrNull { it.name == prefs.getString("player_view", null) } ?: PlayerView.CoverLyrics,
     ))
     val preferences = preferenceState.asStateFlow()
     private val statusMessage = MutableStateFlow<String?>(null)
@@ -157,9 +174,12 @@ internal class MobileFeatures(
         publicError(e, "Не удалось сохранить станцию.")
     }
 
+    fun source(page: StreamPage): StreamingSource? = provider(page)
+
     private fun provider(page: StreamPage): StreamingSource? = when (page) {
         StreamPage.Yandex -> streams.yandex
         StreamPage.Vk -> streams.vk
+        StreamPage.Soundcloud -> streams.sc
         else -> null
     }
 
@@ -189,6 +209,7 @@ internal class MobileFeatures(
         when (provider) {
             AccountProvider.Yandex -> streams.yandex.validate(credential)
             AccountProvider.Vk -> streams.vk.validate(credential)
+            AccountProvider.Soundcloud -> streams.sc.validate(credential)
             AccountProvider.YouTube -> streams.youtube.validateSession(credential)
         }
         coroutineContext.ensureActive()
@@ -295,6 +316,26 @@ internal class MobileFeatures(
     fun setCoverMode(mode: CoverMode) {
         prefs.edit().putString("cover_mode", mode.name).apply()
         preferenceState.update { it.copy(coverMode = mode) }
+    }
+
+    fun setArtCoverMode(mode: ArtCoverMode) {
+        prefs.edit().putString("art_cover_mode", mode.name).apply()
+        preferenceState.update { it.copy(artCoverMode = mode) }
+    }
+
+    fun setGlyphPalette(palette: GlyphPalette) {
+        prefs.edit().putString("glyph_palette", palette.name).apply()
+        preferenceState.update { it.copy(glyphPalette = palette) }
+    }
+
+    fun setVisualizer(mode: VisualizerMode) {
+        prefs.edit().putString("visualizer", mode.name).apply()
+        preferenceState.update { it.copy(visualizer = mode) }
+    }
+
+    fun setPlayerView(view: PlayerView) {
+        prefs.edit().putString("player_view", view.name).apply()
+        preferenceState.update { it.copy(playerView = view) }
     }
 
     fun customCover(track: PlayingTrack): Uri? = prefs.getString(coverKey(track), null)?.let(Uri::parse)
