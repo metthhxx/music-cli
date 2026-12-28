@@ -89,7 +89,7 @@ internal fun PlayerExtras(model: MainViewModel, track: PlayingTrack, details: Au
                 pickCover.launch(arrayOf("image/*"))
             },
             onSave = {
-                if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk")) {
+                if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk", "sc")) {
                     if (Build.VERSION.SDK_INT >= 29) {
                         mobile.saveTrack(track, onSaved = model::reloadLibrary)
                     } else {
@@ -243,7 +243,7 @@ private fun MoreDialog(
                     )
                 }
             }
-            if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk")) {
+            if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk", "sc")) {
                 TermButton("Сохранить в Music", onSave, modifier = Modifier.fillMaxWidth())
             }
             TermText(
