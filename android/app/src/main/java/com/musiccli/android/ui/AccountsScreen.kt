@@ -94,7 +94,7 @@ internal fun AccountsScreen(
             .safeDrawingPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TermButton(
@@ -127,7 +127,7 @@ internal fun AccountsScreen(
 
 @Composable
 private fun ProviderList(accounts: AccountsState, onOpen: (AccountProvider) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (item in AccountProvider.entries) {
             val connected = item in accounts.signedIn
             TermCard(
@@ -173,7 +173,7 @@ private fun ServicePage(
 
     if (connected) {
         TermCard(Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TermText("Аккаунт подключён", Term.green, bold = true, fontSize = 14, maxLines = 1)
                 TermButton(
                     label = "Выйти",
