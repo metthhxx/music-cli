@@ -130,13 +130,6 @@ internal fun PlayerScreen(
     accounts: AccountsState,
     openSignIn: () -> Unit,
 ) {
-    DisposableEffect(state.playing) {
-        AudioSpectrum.visible = state.playing
-        onDispose {
-            AudioSpectrum.visible = false
-            AudioSpectrum.reset()
-        }
-    }
     val track = state.current
     if (track == null) {
         Box(Modifier.fillMaxSize().background(Term.bg), contentAlignment = Alignment.Center) {
@@ -171,16 +164,34 @@ private fun PlayerContent(
         model.mobile.customCover(track) ?: track.artwork
     }
     val texture = rememberCoverTexture(artwork, trackId)
-    var accentRgb by remember { mutableIntStateOf(renderer.accentRgb()) }
+    var accentRgb by remember { mutableIntStateOf(0) }
+    var textureRevision by remember { mutableLongStateOf(0L) }
     LaunchedEffect(trackId, artwork) {
-        renderer.setTexture(CoverTexture.procedural(trackId), animateParticles = true)
-        accentRgb = renderer.accentRgb()
+        synchronized(renderer) {
+            renderer.setTexture(CoverTexture.procedural(trackId), animateParticles = true)
+            accentRgb = renderer.accentRgb()
+        }
+        textureRevision++
     }
     LaunchedEffect(texture) {
         val tex = texture
         if (tex != null) {
-            renderer.setTexture(tex, animateParticles = true)
-            accentRgb = renderer.accentRgb()
+            synchronized(renderer) {
+                renderer.setTexture(tex, animateParticles = true)
+                accentRgb = renderer.accentRgb()
+            }
+            textureRevision++
+        }
+    }
+    val spectrumOn = spectrumNeeded(state.playing, preferences.visualizer, preferences.artCoverMode)
+    LaunchedEffect(spectrumOn) {
+        AudioSpectrum.visible = spectrumOn
+        if (!spectrumOn) AudioSpectrum.reset()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            AudioSpectrum.visible = false
+            AudioSpectrum.reset()
         }
     }
 
@@ -219,6 +230,7 @@ private fun PlayerContent(
                         title = displayTitle,
                         artist = artist,
                         modifier = Modifier.fillMaxWidth().weight(1f),
+                        textureRevision = textureRevision,
                     )
                     Spacer(Modifier.height(4.dp))
                     KaraokeLinesBlock(
@@ -251,6 +263,7 @@ private fun PlayerContent(
                             title = displayTitle,
                             artist = artist,
                             modifier = Modifier.weight(0.46f).fillMaxHeight(),
+                            textureRevision = textureRevision,
                         )
                         Box(
                             Modifier
@@ -284,6 +297,7 @@ private fun PlayerContent(
                         title = displayTitle,
                         artist = artist,
                         modifier = Modifier.fillMaxWidth().weight(1f),
+                        textureRevision = textureRevision,
                     )
                     TransportRow(state, player, position)
                     AuxRow(state, player)
@@ -299,6 +313,7 @@ private fun PlayerContent(
                         title = displayTitle,
                         artist = artist,
                         modifier = Modifier.fillMaxWidth().weight(1f),
+                        textureRevision = textureRevision,
                     )
                     MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
@@ -536,7 +551,7 @@ private fun ZenTransportLine(
     val ratio = if (duration > 0) {
         (position.toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 1f)
     } else 0f
-    val icon = if (state.playing) "▶" else "||"
+    val icon = if (state.showPause) "||" else "▶"
     Row(
         modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -571,6 +586,7 @@ private fun KaraokeLinesBlock(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var plainStart by remember(load) { mutableIntStateOf(0) }
     Column(
         modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -581,8 +597,29 @@ private fun KaraokeLinesBlock(
             LyricsLoad.Instrumental -> CenteredLyricRow("♪ инструментальная композиция", Term.karaokeNear, fontSize)
             LyricsLoad.Unavailable -> CenteredLyricRow("текст не найден", Term.karaokeFar, fontSize)
             is LyricsLoad.Plain -> {
+                val lines = load.lines
+                val maxStart = (lines.size - maxLines).coerceAtLeast(0)
+                val start = plainStart.coerceIn(0, maxStart)
+                if (lines.size > maxLines) {
+                    PlainScrollControls(
+                        start = start,
+                        maxStart = maxStart,
+                        onUp = { plainStart = (start - 1).coerceAtLeast(0) },
+                        onDown = { plainStart = (start + 1).coerceAtMost(maxStart) },
+                    )
+                }
+                val clickModifier = if (lines.size > maxLines) {
+                    Modifier.termClickable {
+                        plainStart = if (start >= maxStart) 0 else start + 1
+                    }
+                } else Modifier
                 repeat(maxLines) { index ->
-                    CenteredLyricRow(load.lines.getOrNull(index).orEmpty(), Term.karaokeNear, fontSize)
+                    CenteredLyricRow(
+                        lines.getOrNull(start + index).orEmpty(),
+                        Term.karaokeNear,
+                        fontSize,
+                        modifier = clickModifier,
+                    )
                 }
             }
             is LyricsLoad.Synced -> {
@@ -632,6 +669,7 @@ private fun SideLyricsPane(
     modifier: Modifier = Modifier,
 ) {
     val near = Term.sidePrev
+    var plainStart by remember(load) { mutableIntStateOf(0) }
     Column(
         modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -654,11 +692,39 @@ private fun SideLyricsPane(
                 SideBlankRow(fontSize); SideBlankRow(fontSize)
             }
             is LyricsLoad.Plain -> {
-                CenteredLyricRow("", near, fontSize)
+                val lines = load.lines
+                val maxStart = (lines.size - 2).coerceAtLeast(0)
+                val start = plainStart.coerceIn(0, maxStart)
                 SideBlankRow(fontSize)
-                CenteredLyricRow(load.lines.getOrNull(0).orEmpty(), Color.White, fontSize, bold = true)
+                if (lines.size > 2) {
+                    PlainScrollControls(
+                        start = start,
+                        maxStart = maxStart,
+                        onUp = { plainStart = (start - 1).coerceAtLeast(0) },
+                        onDown = { plainStart = (start + 1).coerceAtMost(maxStart) },
+                    )
+                } else {
+                    SideBlankRow(fontSize)
+                }
+                val clickModifier = if (lines.size > 2) {
+                    Modifier.termClickable {
+                        plainStart = if (start >= maxStart) 0 else start + 1
+                    }
+                } else Modifier
+                CenteredLyricRow(
+                    lines.getOrNull(start).orEmpty(),
+                    Color.White,
+                    fontSize,
+                    bold = true,
+                    modifier = clickModifier,
+                )
                 SideBlankRow(fontSize)
-                CenteredLyricRow(load.lines.getOrNull(1).orEmpty(), near, fontSize)
+                CenteredLyricRow(
+                    lines.getOrNull(start + 1).orEmpty(),
+                    near,
+                    fontSize,
+                    modifier = clickModifier,
+                )
             }
             is LyricsLoad.Synced -> {
                 val lyrics = load.lyrics
@@ -705,16 +771,40 @@ private fun SideBlankRow(fontSize: Int) {
 }
 
 @Composable
+private fun PlainScrollControls(start: Int, maxStart: Int, onUp: () -> Unit, onDown: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TermText(
+            "↑",
+            if (start > 0) Term.cyan else Term.auxDim,
+            Modifier.termClickable(enabled = start > 0, onClick = onUp),
+            fontSize = 12,
+            maxLines = 1,
+        )
+        TermText(
+            "↓",
+            if (start < maxStart) Term.cyan else Term.auxDim,
+            Modifier.termClickable(enabled = start < maxStart, onClick = onDown),
+            fontSize = 12,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun CenteredLyricRow(
     text: String,
     color: Color,
     fontSize: Int,
     bold: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     TermText(
         text.ifEmpty { " " },
         color,
-        Modifier.fillMaxWidth().padding(vertical = 1.dp),
+        modifier.fillMaxWidth().padding(vertical = 1.dp),
         fontSize = fontSize,
         bold = bold,
         maxLines = 2,
@@ -777,12 +867,13 @@ internal fun rememberLyrics(
     state: PlaybackState,
     file: Uri? = null,
 ): LyricsLoad {
-    val result by produceState<LyricsLoad>(LyricsLoad.Loading, track.uri, file) {
+    val durationMs = state.durationMs
+    val result by produceState<LyricsLoad>(LyricsLoad.Loading, track.uri, file, durationMs) {
         value = LyricsLoad.Loading
         value = try {
             val lyrics = withContext(Dispatchers.IO) {
                 if (file != null) model.mobile.lyrics.readFile(file)
-                else model.mobile.lyrics.load(track.uri, track.title, track.artist, track.album, state.durationMs)
+                else model.mobile.lyrics.load(track.uri, track.title, track.artist, track.album, durationMs)
             }
             classifyLyrics(lyrics)
         } catch (e: CancellationException) {
