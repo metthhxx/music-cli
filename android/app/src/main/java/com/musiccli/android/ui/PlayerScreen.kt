@@ -3,20 +3,22 @@ package com.musiccli.android.ui
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +60,12 @@ import com.musiccli.android.playback.PlayerController
 import com.musiccli.android.ui.player.PlayerView
 import com.musiccli.android.ui.player.formatPlayerTime
 import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermBadge
 import com.musiccli.android.ui.term.TermButton
-import com.musiccli.android.ui.term.TermProgressText
+import com.musiccli.android.ui.term.TermCard
+import com.musiccli.android.ui.term.TermChipButton
+import com.musiccli.android.ui.term.TermRadius
+import com.musiccli.android.ui.term.TermSeekBar
 import com.musiccli.android.ui.term.rememberCoverTexture
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -76,33 +82,32 @@ internal fun MiniPlayer(state: PlaybackState, player: PlayerController, openPlay
     } else {
         "ничего не играет"
     }
-    val icon = if (state.showPause) "||" else "▶"
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Term.bg)
-            .border(1.dp, Term.sep)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Column(Modifier.fillMaxWidth().background(Term.surface)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Term.divider))
         Row(
-            Modifier
-                .weight(1f)
-                .termClickable { openPlayer() }
-                .padding(vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TermText("$icon  ", if (track == null) Term.dim else Term.cyan, bold = true, fontSize = 13)
-            TermText(
-                trackLine,
-                if (track == null) Term.dim else Term.text,
-                fontSize = 13,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .termClickable { openPlayer() }
+                    .defaultMinSize(minHeight = 44.dp)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TermText("♪ ", if (track == null) Term.dim else Term.cyan, bold = true, fontSize = 14)
+                TermText(
+                    trackLine,
+                    if (track == null) Term.dim else Term.text,
+                    fontSize = 13,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            MiniControl(if (state.showPause) "||" else "▶", enabled = track != null, bold = true) { player.togglePlay() }
+            MiniControl(">|", enabled = track != null && state.canNext) { player.next() }
         }
-        MiniControl(if (state.showPause) "||" else "▶", enabled = track != null, bold = true) { player.togglePlay() }
-        MiniControl(">|", enabled = track != null && state.canNext) { player.next() }
     }
 }
 
@@ -111,14 +116,14 @@ private fun MiniControl(label: String, enabled: Boolean, bold: Boolean = false, 
     Box(
         Modifier
             .termClickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
         contentAlignment = Alignment.Center,
     ) {
         TermText(
             label,
-            if (enabled) (if (bold) Color.White else Term.transport) else Term.auxDim,
+            if (enabled) (if (bold) Term.text else Term.transport) else Term.auxDim,
             bold = bold,
-            fontSize = 13,
+            fontSize = 16,
         )
     }
 }
@@ -212,7 +217,7 @@ private fun PlayerContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(Term.bg)) {
         val tall = maxHeight >= 520.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            PlayerModeBar(preferences, model, Modifier.fillMaxWidth())
+            ModeGrid(preferences, model, Modifier.fillMaxWidth())
             if (state.error != null || state.ytmFailure != null) {
                 ErrorPanel(state, track, model, accounts, openSignIn)
             }
@@ -244,10 +249,10 @@ private fun PlayerContent(
                         onSeek = { player.seek(it) },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
+                    ProgressRow(state, position, player)
                     AuxRow(state, player)
-                    ZenTransportLine(state, track, displayTitle, position, player)
                 }
                 PlayerView.SideLyrics -> {
                     Row(
@@ -283,9 +288,10 @@ private fun PlayerContent(
                             modifier = Modifier.weight(0.54f).fillMaxHeight(),
                         )
                     }
+                    MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
+                    ProgressRow(state, position, player)
                     AuxRow(state, player)
-                    ZenTransportLine(state, track, displayTitle, position, player)
                 }
                 PlayerView.CoverOnly -> {
                     CoverStage(
@@ -299,9 +305,10 @@ private fun PlayerContent(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         textureRevision = textureRevision,
                     )
+                    MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
+                    ProgressRow(state, position, player)
                     AuxRow(state, player)
-                    ZenTransportLine(state, track, displayTitle, position, player)
                 }
                 PlayerView.Split -> {
                     CoverStage(
@@ -317,8 +324,8 @@ private fun PlayerContent(
                     )
                     MetadataBlock(track, state, displayTitle)
                     TransportRow(state, player, position)
+                    ProgressRow(state, position, player)
                     AuxRow(state, player)
-                    ProgressRow(state, position)
                     PlayerExtras(model, track, details, state)
                 }
             }
@@ -327,43 +334,45 @@ private fun PlayerContent(
 }
 
 @Composable
-private fun PlayerModeBar(
+private fun ModeGrid(
     preferences: com.musiccli.android.PlayerPreferences,
     model: MainViewModel,
     modifier: Modifier = Modifier,
 ) {
     val mobile = model.mobile
-    val sep = Color(0xFF505A6C)
-    Row(
-        modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val items = listOf(
-            "Tab:${preferences.playerView.label}" to {
-                mobile.setPlayerView(preferences.playerView.next())
-            },
-            "v:${coverModeLabel(preferences.artCoverMode)}" to {
-                mobile.setArtCoverMode(preferences.artCoverMode.next())
-            },
-            "g:${glyphPaletteLabel(preferences.glyphPalette)}" to {
-                mobile.setGlyphPalette(preferences.glyphPalette.next())
-            },
-            "e:${visualizerLabel(preferences.visualizer)}" to {
-                mobile.setVisualizer(preferences.visualizer.next())
-            },
-        )
-        items.forEachIndexed { index, (label, action) ->
-            if (index > 0) TermText("  ·  ", sep, fontSize = 12)
-            Box(
-                Modifier.termClickable { action() }.padding(horizontal = 4.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                TermText(label, Term.playerMode, fontSize = 12, maxLines = 1)
+    val cards = listOf(
+        Triple("ВИД", preferences.playerView.label) {
+            mobile.setPlayerView(preferences.playerView.next())
+        },
+        Triple("ОБЛОЖКА", coverModeLabel(preferences.artCoverMode)) {
+            mobile.setArtCoverMode(preferences.artCoverMode.next())
+        },
+        Triple("ПАЛИТРА", glyphPaletteLabel(preferences.glyphPalette)) {
+            mobile.setGlyphPalette(preferences.glyphPalette.next())
+        },
+        Triple("ВИЗУАЛ", visualizerLabel(preferences.visualizer)) {
+            mobile.setVisualizer(preferences.visualizer.next())
+        },
+    )
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        cards.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (label, value, action) ->
+                    TermCard(
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp),
+                        onClick = action,
+                    ) {
+                        TermText(label, Term.dim, fontSize = 10, bold = true, maxLines = 1)
+                        Spacer(Modifier.height(2.dp))
+                        TermText("$value ›", Term.text, fontSize = 13, bold = true, maxLines = 1)
+                    }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ErrorPanel(
     state: PlaybackState,
@@ -373,14 +382,15 @@ private fun ErrorPanel(
     openSignIn: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        val message = state.error ?: state.ytmFailure?.message ?: "Ошибка воспроизведения." 
+        val message = state.error ?: state.ytmFailure?.message ?: "Ошибка воспроизведения."
         TermText(message, Term.lightRed, maxLines = 3, bold = true, fontSize = 13, modifier = Modifier.fillMaxWidth())
-        Row(
-            Modifier.padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TermButton("Повторить", model.player::retryTrack)
+            TermButton("Повторить", model.player::retryTrack, primary = true)
             if (track.source == "YTM" || state.ytmFailure != null) {
                 val signedIn = AccountProvider.YouTube in accounts.signedIn
                 TermButton(
@@ -402,44 +412,33 @@ private fun ErrorPanel(
 
 @Composable
 private fun MetadataBlock(track: PlayingTrack, state: PlaybackState, displayTitle: String) {
+    val badge = state.audioFormat.badge()
     Column(
         Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (track.artist.isNotBlank()) {
             TermText(
                 track.artist,
-                Term.artist,
+                Term.muted,
                 Modifier.fillMaxWidth(),
                 fontSize = 13,
                 maxLines = 1,
                 textAlign = TextAlign.Center,
             )
         }
-        val badge = state.audioFormat.badge()
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val badgeWidth = (badge.length * 7).dp
-            val showBadge = badge.isNotBlank() && maxWidth > badgeWidth + 80.dp
-            Box(Modifier.fillMaxWidth()) {
-                TermText(
-                    displayTitle,
-                    Color.White,
-                    Modifier.fillMaxWidth().padding(horizontal = if (showBadge) badgeWidth + 8.dp else 0.dp),
-                    fontSize = 16,
-                    bold = true,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                )
-                if (showBadge) {
-                    TermText(
-                        badge,
-                        Term.badge,
-                        Modifier.align(Alignment.CenterEnd),
-                        fontSize = 11,
-                        maxLines = 1,
-                    )
-                }
-            }
+        TermText(
+            displayTitle,
+            Term.text,
+            Modifier.fillMaxWidth(),
+            fontSize = 18,
+            bold = true,
+            maxLines = 2,
+            textAlign = TextAlign.Center,
+        )
+        if (badge.isNotBlank()) {
+            TermBadge(badge, Term.cyan)
         }
     }
 }
@@ -452,26 +451,29 @@ private fun TransportRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.Center,
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TransportButton("-10", Term.transport) {
+        TransportKey("−10", modifier = Modifier.weight(1f)) {
             player.seek((position - 10_000L).coerceAtLeast(0L))
         }
-        TransportButton("|◀", if (state.canPrevious) Term.transport else Term.auxDim, enabled = state.canPrevious) {
+        TransportKey("|◀", enabled = state.canPrevious, modifier = Modifier.weight(1f)) {
             player.previous()
         }
-        Box(
-            Modifier.termClickable { player.togglePlay() }.padding(horizontal = 10.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
+        TransportKey(
+            label = if (state.showPause) "||" else "▶",
+            primary = true,
+            height = 60,
+            fontSize = 18,
+            modifier = Modifier.weight(1.15f),
         ) {
-            TermText(if (state.showPause) "||" else "▶", Color.White, bold = true, fontSize = 16)
+            player.togglePlay()
         }
-        TransportButton("▶|", if (state.canNext) Term.transport else Term.auxDim, enabled = state.canNext) {
+        TransportKey("▶|", enabled = state.canNext, modifier = Modifier.weight(1f)) {
             player.next()
         }
-        TransportButton("+10", Term.transport) {
+        TransportKey("+10", modifier = Modifier.weight(1f)) {
             val target = position + 10_000L
             val duration = state.durationMs
             player.seek(if (duration > 0) target.coerceAtMost(duration) else target)
@@ -480,17 +482,36 @@ private fun TransportRow(
 }
 
 @Composable
-private fun TransportButton(
+private fun TransportKey(
     label: String,
-    color: Color,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    primary: Boolean = false,
+    height: Int = 48,
+    fontSize: Int = 16,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(TermRadius.md)
+    val bg = if (primary) Term.cyan else Color.Transparent
+    val border = when {
+        !enabled -> Term.far
+        primary -> Term.cyan
+        else -> Term.border
+    }
+    val textColor = when {
+        !enabled -> Term.auxDim
+        primary -> Term.onAccent
+        else -> Term.transport
+    }
     Box(
-        Modifier.termClickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier
+            .height(height.dp)
+            .background(bg, shape)
+            .border(1.dp, border, shape)
+            .termClickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        TermText(label, color, fontSize = 13, maxLines = 1)
+        TermText(label, textColor, bold = primary, fontSize = fontSize, maxLines = 1)
     }
 }
 
@@ -498,79 +519,56 @@ private fun TransportButton(
 private fun AuxRow(state: PlaybackState, player: PlayerController, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().padding(vertical = 1.dp),
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val shuffleOn = state.shuffle
-        Box(
-            Modifier.termClickable { player.toggleShuffle() }.padding(horizontal = 14.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            TermText(if (shuffleOn) "⤨" else "⇉", if (shuffleOn) Term.cyan else Term.auxDim, bold = shuffleOn, fontSize = 13)
-        }
+        TermChipButton(
+            label = "⇉ перемешивание",
+            onClick = { player.toggleShuffle() },
+            selected = shuffleOn,
+            color = Term.cyan,
+            minHeight = 40.dp,
+        )
         val repeatOn = state.repeatMode != Player.REPEAT_MODE_OFF
-        val repeatGlyph = if (state.repeatMode == Player.REPEAT_MODE_ONE) "①" else "↻"
-        Box(
-            Modifier.termClickable { player.toggleRepeat() }.padding(horizontal = 14.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            TermText(repeatGlyph, if (repeatOn) Term.cyan else Term.auxDim, bold = repeatOn, fontSize = 13)
+        val repeatLabel = when (state.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "① повтор 1"
+            else -> "↻ повтор"
         }
+        TermChipButton(
+            label = repeatLabel,
+            onClick = { player.toggleRepeat() },
+            selected = repeatOn,
+            color = Term.cyan,
+            minHeight = 40.dp,
+        )
     }
 }
 
 @Composable
-private fun ProgressRow(state: PlaybackState, position: Long, modifier: Modifier = Modifier) {
-    val duration = state.durationMs
-    val ratio = if (duration > 0) {
-        (position.toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 1f)
-    } else 0f
-    Row(
-        modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TermText(formatPlayerTime(position), Term.timeText, fontSize = 12)
-        Spacer(Modifier.width(6.dp))
-        TermProgressText(ratio, barWidth = 20)
-        Spacer(Modifier.width(6.dp))
-        TermText(formatPlayerTime(if (duration > 0) duration else 0L), Term.timeText, fontSize = 12)
-    }
-}
-
-@Composable
-private fun ZenTransportLine(
+private fun ProgressRow(
     state: PlaybackState,
-    track: PlayingTrack,
-    displayTitle: String,
     position: Long,
     player: PlayerController,
     modifier: Modifier = Modifier,
 ) {
     val duration = state.durationMs
+    val canSeek = state.canSeek && duration > 0
     val ratio = if (duration > 0) {
         (position.toDouble() / duration.toDouble()).toFloat().coerceIn(0f, 1f)
     } else 0f
-    val icon = if (state.showPause) "||" else "▶"
     Row(
         modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.weight(1f).termClickable { player.togglePlay() },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TermText("  $icon ${track.artist} — $displayTitle", Color.White, bold = true, fontSize = 12, maxLines = 1)
-        }
-        Spacer(Modifier.width(4.dp))
-        TermProgressText(ratio, barWidth = 12)
-        Spacer(Modifier.width(4.dp))
-        TermText(
-            " ${formatPlayerTime(position)} / ${formatPlayerTime(if (duration > 0) duration else 0L)} ",
-            Term.artist,
-            fontSize = 11,
-            maxLines = 1,
+        TermText(formatPlayerTime(position), Term.timeText, fontSize = 12)
+        TermSeekBar(
+            ratio = ratio,
+            onSeek = { r -> if (canSeek) player.seek((r * duration).toLong()) },
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            enabled = canSeek,
         )
+        TermText(formatPlayerTime(if (duration > 0) duration else 0L), Term.timeText, fontSize = 12)
     }
 }
 
@@ -713,7 +711,7 @@ private fun SideLyricsPane(
                 } else Modifier
                 CenteredLyricRow(
                     lines.getOrNull(start).orEmpty(),
-                    Color.White,
+                    Term.text,
                     fontSize,
                     bold = true,
                     modifier = clickModifier,
