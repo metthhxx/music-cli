@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal enum class UiTab { Local, YouTube, Streams, Player, Settings }
+internal enum class UiTab { Local, YouTube, Radio, Yandex, SoundCloud, Vk, Player, Settings }
 
 internal data class LibraryState(
     val permissionGranted: Boolean = false,
@@ -53,6 +53,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun selectTab(tab: UiTab) {
         selectedTab.value = tab
+        val page = when (tab) {
+            UiTab.Yandex -> StreamPage.Yandex
+            UiTab.SoundCloud -> StreamPage.Soundcloud
+            UiTab.Vk -> StreamPage.Vk
+            else -> null
+        }
+        if (page != null && mobile.catalog.value.page != page) mobile.setPage(page)
     }
 
     fun setAudioPermission(granted: Boolean) {
