@@ -18,6 +18,25 @@ class SpectrumAudioProcessorTest {
         assertFalse(processor.output.hasRemaining())
     }
 
+    @Test fun flushAndInactiveInputPublishClearedSnapshot() {
+        val processor = SpectrumAudioProcessor()
+        processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        processor.flush()
+        AudioSpectrum.visible = false
+        AudioSpectrum.publishSnapshot(com.musiccli.android.art.FftSnapshot(bass = 0.9f, energy = 0.9f))
+        try {
+            val buffer = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+            repeat(32) { buffer.put(it.toByte()) }
+            buffer.flip()
+            processor.queueInput(buffer)
+            val snap = AudioSpectrum.snapshot.value
+            assertEquals(0f, snap.energy, 0f)
+            assertEquals(0f, snap.bass, 0f)
+        } finally {
+            AudioSpectrum.reset()
+        }
+    }
+
     @Test fun visualizationDoesNotModifyOrDropTheAudio() {
         val processor = SpectrumAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
