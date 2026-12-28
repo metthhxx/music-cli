@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -106,8 +108,14 @@ internal fun PlayerExtras(model: MainViewModel, track: PlayingTrack, details: Au
 
 @Composable
 private fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss: () -> Unit) {
-    TermDialog(title = "О файле", onDismiss = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    TermDialog(
+        title = "О файле",
+        onDismiss = onDismiss,
+        buttons = {
+            TermButton("Закрыть", onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TermText(track.title, Term.cyan, bold = true, fontSize = 13, maxLines = 2)
             val entries = listOf(
                 "Источник" to track.source,
@@ -121,7 +129,7 @@ private fun InfoDialog(track: PlayingTrack, details: AudioFormatInfo, onDismiss:
                 "Размер" to details.fileBytes?.let { "$it байт" },
             )
             for ((label, value) in entries) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TermText(label, Term.muted, Modifier.weight(0.42f), fontSize = 12)
                     TermText(value ?: "—", Term.text, Modifier.weight(0.58f), fontSize = 12, maxLines = 2)
                 }
@@ -149,11 +157,15 @@ private fun ExtrasLyricsDialog(
             delay(120)
         }
     }
-    TermDialog(title = "Текст · ${track.title}", onDismiss = onDismiss) {
+    TermDialog(
+        title = "Текст · ${track.title}",
+        onDismiss = onDismiss,
+        buttons = {
+            TermButton("Открыть LRC", { pick.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
+            TermButton("Закрыть", onDismiss, primary = true, modifier = Modifier.weight(1f))
+        },
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TermButton("Открыть LRC", { pick.launch(arrayOf("*/*")) })
-            }
             when (load) {
                 LyricsLoad.Loading -> TermText("поиск текста...", Term.karaokeNear, fontSize = 12)
                 LyricsLoad.Instrumental -> TermText("♪ инструментальная композиция", Term.karaokeNear, fontSize = 12)
@@ -190,6 +202,7 @@ private fun ExtrasLyricsDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MoreDialog(
     model: MainViewModel,
@@ -209,7 +222,13 @@ private fun MoreDialog(
             delay(1000)
         } while (remaining > 0)
     }
-    TermDialog(title = "Настройки трека", onDismiss = onDismiss) {
+    TermDialog(
+        title = "Настройки трека",
+        onDismiss = onDismiss,
+        buttons = {
+            TermButton("Готово", onDismiss, primary = true, modifier = Modifier.fillMaxWidth())
+        },
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TermText(
                 when {
@@ -220,12 +239,16 @@ private fun MoreDialog(
                 Term.cyan,
                 fontSize = 13,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 SleepTimer.ALLOWED_MINUTES.sorted().forEach { mins ->
-                    TermButton("$mins", { model.player.setSleepTimer(mins) }, modifier = Modifier.weight(1f))
+                    TermButton("$mins мин", { model.player.setSleepTimer(mins) })
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TermButton(
                     "До конца",
                     { model.player.setSleepTimer(SleepTimer.END_OF_TRACK) },
@@ -233,7 +256,7 @@ private fun MoreDialog(
                 )
                 TermButton("Выкл.", { model.player.setSleepTimer(0) }, modifier = Modifier.weight(1f))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TermButton("Выбрать обложку", onPickCover, modifier = Modifier.weight(1f))
                 if (cover != null) {
                     TermButton(
@@ -244,17 +267,14 @@ private fun MoreDialog(
                 }
             }
             if (track.uri.scheme in setOf(QueueTrack.YTM_SCHEME, "ym", "vk", "sc")) {
-                TermButton("Сохранить в Music", onSave, modifier = Modifier.fillMaxWidth())
+                TermButton("Сохранить в Music", onSave, primary = true, modifier = Modifier.fillMaxWidth())
             }
             TermText(
-                "v — обложка · g — палитра · e — визуализатор · Tab — вид",
+                "Режимы также меняются карточками и чипами в плеере.",
                 Term.dim,
                 fontSize = 11,
                 maxLines = 2,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TermButton("Готово", onDismiss)
-            }
         }
     }
 }
