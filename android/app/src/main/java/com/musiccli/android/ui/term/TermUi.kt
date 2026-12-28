@@ -137,7 +137,7 @@ fun TermTabsRow(
                     Modifier
                         .termClick { onSelect(index) }
                         .defaultMinSize(minHeight = 44.dp)
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -194,8 +194,8 @@ fun TermSubTabs(
             Box(
                 Modifier
                     .termClick { onSelect(index) }
-                    .defaultMinSize(minHeight = 40.dp)
-                    .padding(horizontal = 8.dp),
+                    .defaultMinSize(minHeight = 44.dp)
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,17 +326,18 @@ fun TermRow(
             .then(if (onClick != null) Modifier.termClick(onClick = onClick) else Modifier)
             .drawBehind {
                 val line = 1.dp.toPx()
+                val inset = 12.dp.toPx()
                 drawRect(
                     color = Term.divider,
-                    topLeft = Offset(0f, size.height - line),
-                    size = Size(size.width, line),
+                    topLeft = Offset(inset, size.height - line),
+                    size = Size((size.width - inset * 2f).coerceAtLeast(0f), line),
                 )
                 if (selected) {
                     drawRect(color = accent, size = Size(2.dp.toPx(), size.height))
                 }
             }
             .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
@@ -378,7 +379,7 @@ fun TermActions(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(TermRadius.md)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status != null) {
             Row(
                 Modifier
@@ -408,12 +409,14 @@ fun TermActions(
                 }
             }
         }
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            actions.forEach { action -> TermActionButton(action) }
+        if (actions.isNotEmpty()) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                actions.forEach { action -> TermActionButton(action) }
+            }
         }
         if (info != null) {
             BasicText(
@@ -670,7 +673,7 @@ fun TermCard(
             .background(Term.surface, shape)
             .border(1.dp, Term.border, shape)
             .then(if (onClick != null) Modifier.termClick(onClick = onClick) else Modifier)
-            .padding(12.dp),
+            .padding(14.dp),
         content = content,
     )
 }
@@ -742,7 +745,7 @@ fun TermField(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(TermRadius.md)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label.isNotEmpty()) {
             BasicText(
                 text = label,
