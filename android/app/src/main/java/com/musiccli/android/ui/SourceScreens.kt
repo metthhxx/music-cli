@@ -1,95 +1,183 @@
 package com.musiccli.android.ui
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musiccli.android.CatalogAction
-import com.musiccli.android.CatalogState
 import com.musiccli.android.MainViewModel
 import com.musiccli.android.StreamPage
 import com.musiccli.android.accounts.AccountProvider
+import com.musiccli.android.ui.term.Term
+import com.musiccli.android.ui.term.TermButton
+import com.musiccli.android.ui.term.TermDialog
+import com.musiccli.android.ui.term.TermRow
+import com.musiccli.android.ui.term.TermSearchLine
+import com.musiccli.android.ui.term.TermSubTabs
+import com.musiccli.android.playback.toQueueTrack
 
 @Composable
-internal fun SourcesScreen(model: MainViewModel, connected: Boolean, openAccount: (AccountProvider) -> Unit) {
+internal fun CatalogScreen(
+    model: MainViewModel,
+    page: StreamPage,
+    openSignIn: (AccountProvider) -> Unit,
+) {
     val mobile = model.mobile
     val state by mobile.catalog.collectAsStateWithLifecycle()
     val account by mobile.account.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            StreamPage.entries.forEach { page ->
-                TerminalButton(page.label, { mobile.setPage(page) }, Modifier.weight(1f),
-                    color = if (state.page == page) TerminalGreen else TerminalMuted)
-            }
-        }
-        when (state.page) {
-            StreamPage.Radio -> RadioScreen(model, connected)
-            StreamPage.Import -> ImportScreen(model, connected)
-            StreamPage.Yandex, StreamPage.Vk -> {
-                val provider = if (state.page == StreamPage.Yandex) AccountProvider.Yandex else AccountProvider.Vk
-                CatalogScreen(model, state, connected, provider !in account.signedIn) { openAccount(provider) }
-            }
+    val playback by model.player.state.collectAsStateWithLifecycle()
+    val focus = LocalFocusManager.current
+    val source = remember(page) { mobile.source(page) }
+    val provider = when (page) {
+        StreamPage.Yandex -> AccountProvider.Yandex
+        StreamPage.Vk -> AccountProvider.Vk
+        else -> AccountProvider.Soundcloud
+    }
+    val accent = when (page) {
+        StreamPage.Yandex -> Term.yellow
+        StreamPage.Vk -> Term.vkBlue
+        else -> Term.scAccent
+    }
+    val tabs = remember(page) {
+        when (page) {
+            StreamPage.Yandex -> listOf("F1 Моя волна", "F2 Лайки", "F3 Плейлисты", "F4 Поиск")
+            StreamPage.Vk -> listOf("F1 Моя музыка", "F2 Плейлисты", "F3 Рекомендации", "/ Поиск")
+            else -> listOf("F1 Поиск", "F2 Лайки", "F3 Коллекции", "F4 Лента")
         }
     }
-}
+    val actions = remember(page) {
+        when (page) {
+            StreamPage.Yandex -> listOf(
+                CatalogAction.Recommendations, CatalogAction.Collection,
+                CatalogAction.Playlists, null,
+            )
+            StreamPage.Vk -> listOf(
+                CatalogAction.Collection, CatalogAction.Playlists,
+                CatalogAction.Recommendations, null,
+            )
+            else -> listOf(
+                null, CatalogAction.Collection, CatalogAction.Playlists,
+                CatalogAction.Recommendations,
+            )
+        }
+    }
+    var section by rememberSaveable(page) { mutableStateOf(0) }
+    var openTitle by remember(page) { mutableStateOf<String?>(null) }
+    val signedIn = provider in account.signedIn
 
-@Composable
-private fun CatalogScreen(
-    model: MainViewModel, state: CatalogState, connected: Boolean, guest: Boolean, login: () -> Unit,
-) {
-    val mobile = model.mobile
-    val focus = LocalFocusManager.current
-    val submit = { focus.clearFocus(); mobile.loadCatalog(CatalogAction.Search) }
-    val isYandex = state.page == StreamPage.Yandex
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (guest) {
-            StatusPanel(if (isYandex) "Войди для «Моей волны» и личной медиатеки." else "Для каталога VK нужен токен с доступом к аудио.") {
-                TerminalButton("Войти", login)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TermSubTabs(
+            items = tabs,
+            selected = section,
+            activeColor = accent,
+            onSelect = { index ->
+                section = index
+                val action = actions.getOrNull(index)
+                if (action != null) {
+                    openTitle = null
+                    mobile.loadCatalog(action)
+                }
+            },
+        )
+        TermSearchLine(
+            value = state.query,
+            onValueChange = mobile::setQuery,
+            placeholder = "поиск треков",
+            onSubmit = {
+                focus.clearFocus()
+                openTitle = null
+                mobile.loadCatalog(CatalogAction.Search)
+            },
+        )
+        if (signedIn) {
+            TermText("Аккаунт: подключён", Term.green, fontSize = 12)
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TermText("Не выполнен вход", Term.muted, Modifier.weight(1f), fontSize = 12)
+                TermButton(
+                    "Л войти",
+                    { openSignIn(provider) },
+                    color = accent,
+                    enabled = account.busy == null,
+                )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SearchField(state.query, mobile::setQuery, "Поиск треков", focus, Modifier.weight(1f), submit)
-            TerminalButton("Найти", submit, enabled = state.query.isNotBlank() && !state.loading)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TerminalButton(if (isYandex) "Лайки" else "Мои аудио", { mobile.loadCatalog(CatalogAction.Collection) },
-                Modifier.weight(1f), enabled = !guest)
-            TerminalButton("Плейлисты", { mobile.loadCatalog(CatalogAction.Playlists) }, Modifier.weight(1f), enabled = !guest)
-            TerminalButton(if (isYandex) "Моя волна" else "Для тебя", { mobile.loadCatalog(CatalogAction.Recommendations) },
-                Modifier.weight(1f), enabled = !guest)
+        openTitle?.let { title ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .termClickable {
+                        openTitle = null
+                        mobile.loadCatalog(CatalogAction.Playlists)
+                    }
+                    .padding(vertical = 6.dp),
+            ) {
+                TermText("← $title", Term.cyan, fontSize = 12)
+            }
         }
         when {
-            state.loading -> LoadingIndicator("Загружаю каталог…")
-            state.error != null -> StatusPanel(state.error, TerminalAmber) { TerminalButton("Аккаунт", login) }
-            state.tracks.isEmpty() && state.playlists.isEmpty() && state.submitted -> StatusPanel("Здесь пока нет треков.")
-            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(state.playlists) { _, playlist ->
-                    TerminalButton(playlist.title, { mobile.loadCatalog(CatalogAction.OpenPlaylist, playlist) }, Modifier.fillMaxWidth())
-                }
-                itemsIndexed(state.tracks) { index, track ->
-                    TrackRow(track.title, track.artist, track.album, track.artwork, track.durationMs,
-                        if (track.available) state.page.label else "Недоступен", connected && track.available) {
-                        mobile.playCatalog(index)
+            state.loading -> TermText("загрузка…", Term.muted, Modifier.padding(8.dp), fontSize = 12)
+            state.error != null -> TermText(
+                state.error.orEmpty(),
+                Term.yellow,
+                Modifier.padding(8.dp),
+                fontSize = 13,
+                maxLines = 3,
+            )
+            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (state.playlists.isNotEmpty()) {
+                    itemsIndexed(state.playlists, key = { _, playlist -> "p:${playlist.id}" }) { _, playlist ->
+                        TermRow(
+                            prefix = "▸ ",
+                            label = playlist.title,
+                            accent = accent,
+                            onClick = {
+                                openTitle = playlist.title
+                                mobile.loadCatalog(CatalogAction.OpenPlaylist, playlist)
+                            },
+                        )
                     }
+                }
+                itemsIndexed(state.tracks, key = { _, track -> "t:${track.id}" }) { index, track ->
+                    val playing = source != null && playback.current?.let {
+                        it.source == source.provider.label && it.uri.lastPathSegment == track.id
+                    } == true
+                    val duration = durationLabel(track.durationMs)
+                    TermRow(
+                        prefix = if (playing) "▶ " else "  ",
+                        label = trackLine(track.artist, track.title),
+                        right = if (track.available) duration else "недоступен · $duration",
+                        playing = playing,
+                        disabled = !track.available,
+                        accent = accent,
+                        onClick = if (track.available && source != null) {
+                            {
+                                val available = state.tracks.filter { it.available }
+                                val start = state.tracks.take(index).count { it.available }
+                                model.player.playQueue(available.map { it.toQueueTrack(source) }, start)
+                            }
+                        } else null,
+                    )
                 }
             }
         }
@@ -97,73 +185,52 @@ private fun CatalogScreen(
 }
 
 @Composable
-private fun RadioScreen(model: MainViewModel, connected: Boolean) {
+internal fun RadioScreen(model: MainViewModel) {
     val stations by model.mobile.stations.collectAsStateWithLifecycle()
+    val playback by model.player.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TerminalButton("Добавить станцию", { adding = true })
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TermButton("+ станция", { adding = true })
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(stations, key = { _, station -> station.url }) { index, station ->
-                TrackRow(station.name, "", null, null, null, "Радио", connected) {
-                    model.player.playQueue(stations.map { it.toQueueTrack() }, index)
-                }
+                val playing = playback.current?.let {
+                    it.source == "Радио" && it.uri.toString() == station.url
+                } == true
+                TermRow(
+                    prefix = if (playing) "▶ " else "  ",
+                    label = station.name,
+                    playing = playing,
+                    onClick = { model.player.playQueue(stations.map { it.toQueueTrack() }, index) },
+                )
             }
         }
     }
+
     if (adding) {
         var name by remember { mutableStateOf("") }
         var link by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text("Своя радиостанция") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true)
-                    OutlinedTextField(link, { link = it }, label = { Text("HTTPS-поток") }, singleLine = true)
-                    error?.let { Text(it, color = TerminalAmber) }
-                }
-            },
-            confirmButton = { TerminalButton("Добавить", {
-                error = model.mobile.addStation(name, link)
-                if (error == null) adding = false
-            }, enabled = name.isNotBlank() && link.isNotBlank()) },
-            dismissButton = { TerminalButton("Отмена", { adding = false }) },
-        )
-    }
-}
-
-@Composable
-private fun ImportScreen(model: MainViewModel, connected: Boolean) {
-    val state by model.mobile.importState.collectAsStateWithLifecycle()
-    val focus = LocalFocusManager.current
-    var input by rememberSaveable { mutableStateOf("") }
-    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) model.mobile.import("", file = uri)
-    }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(input, { input = it.take(96_000) }, Modifier.fillMaxWidth(),
-            label = { Text("Ссылка, CSV или список треков") }, maxLines = 4, enabled = !state.loading)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TerminalButton("Импортировать", { focus.clearFocus(); model.mobile.import(input) },
-                enabled = input.isNotBlank() && !state.loading)
-            TerminalButton("Открыть файл", { pickFile.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) },
-                enabled = !state.loading)
-        }
-        if (state.loading) {
-            LoadingIndicator(if (state.total > 0) "Сопоставляю ${state.processed} из ${state.total}…" else "Читаю список…")
-            TerminalButton("Отменить", model.mobile::cancelImport)
-        }
-        state.error?.let { StatusPanel(it, TerminalAmber) }
-        if (state.tracks.isNotEmpty() || state.missing > 0) {
-            StatusPanel("Найдено ${state.tracks.size} · пропущено ${state.missing}") {
-                TerminalButton("Слушать очередь", { model.player.playQueue(state.tracks, 0) }, enabled = connected && state.tracks.isNotEmpty())
-            }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(state.tracks) { index, track ->
-                    TrackRow(track.title, track.artist, track.album, track.artwork, track.durationMs, track.source, connected) {
-                        model.player.playQueue(state.tracks, index)
-                    }
+        TermDialog(title = "Своя радиостанция", onDismiss = { adding = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TermField(value = name, onValueChange = { name = it }, label = "Название")
+                TermField(value = link, onValueChange = { link = it }, label = "HTTPS-поток")
+                error?.let { TermText(it, Term.yellow, fontSize = 12, maxLines = 2) }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TermButton(
+                        "Сохранить",
+                        {
+                            error = model.mobile.addStation(name, link)
+                            if (error == null) adding = false
+                        },
+                        enabled = name.isNotBlank() && link.isNotBlank(),
+                    )
+                    TermButton("Отмена", { adding = false }, color = Term.muted)
                 }
             }
         }
