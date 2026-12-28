@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -66,7 +65,7 @@ internal fun LocalScreen(
     onSectionChange: (Int) -> Unit,
 ) {
     val selected = section.coerceIn(0, 1)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TermSubTabs(
             items = listOf("F1 треки", "F7 импорт"),
             selected = selected,
@@ -78,7 +77,7 @@ internal fun LocalScreen(
                 selected == 1 -> ImportScreen(model, playback)
                 !state.permissionGranted -> Column(
                     Modifier.fillMaxSize().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     TermText(
                         "Дай доступ к аудиофайлам, чтобы открыть локальную медиатеку.",
@@ -107,7 +106,7 @@ private fun LocalTracksPane(state: LibraryState, model: MainViewModel, playback:
                     track.album?.contains(query, ignoreCase = true) == true)
         }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TermSearchLine(
             value = state.query,
             onValueChange = model::setLocalQuery,
@@ -131,7 +130,7 @@ private fun LocalTracksPane(state: LibraryState, model: MainViewModel, playback:
             state.loading -> TermText("сканируем папку с музыкой...", Term.muted, Modifier.padding(12.dp), fontSize = 12)
             state.error != null -> Column(
                 Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TermText(state.error.orEmpty(), Term.yellow, fontSize = 13, maxLines = 3)
                 TermButton("Повторить", model::reloadLibrary, primary = true)
@@ -168,7 +167,7 @@ private fun LocalTracksPane(state: LibraryState, model: MainViewModel, playback:
                 .sortedBy { it.first.lowercase() }
         }
         TermDialog(title = "Папки", onDismiss = { choosingFolder = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TermRow(
                     prefix = if (state.folder == null) "▸ " else "  ",
                     label = "все папки",
@@ -199,7 +198,7 @@ private fun LocalTracksPane(state: LibraryState, model: MainViewModel, playback:
 @Composable
 internal fun YouTubeScreen(state: SearchState, model: MainViewModel, playback: PlaybackState) {
     val focus = LocalFocusManager.current
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TermSearchLine(
             value = state.query,
             onValueChange = model::setYtmQuery,
@@ -213,7 +212,7 @@ internal fun YouTubeScreen(state: SearchState, model: MainViewModel, playback: P
             state.loading -> TermText("загрузка…", Term.muted, Modifier.padding(12.dp), fontSize = 12)
             state.error != null -> Column(
                 Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TermText(state.error.orEmpty(), Term.yellow, fontSize = 13, maxLines = 3)
                 state.submittedQuery?.let { query ->
@@ -252,13 +251,13 @@ internal fun ImportScreen(model: MainViewModel, playback: PlaybackState) {
         if (uri != null) model.mobile.import("", file = uri)
     }
     val shape = RoundedCornerShape(TermRadius.md)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .background(Term.surface, shape)
                 .border(1.dp, if (state.loading) Term.far else if (focused) Term.cyan else Term.border, shape)
-                .padding(12.dp),
+                .padding(14.dp),
         ) {
             BasicTextField(
                 value = input,
@@ -303,7 +302,7 @@ internal fun ImportScreen(model: MainViewModel, playback: PlaybackState) {
             )
         }
         if (state.loading) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TermText(
                     if (state.total > 0) "Сопоставляю ${state.processed} из ${state.total}…" else "Читаю список…",
                     Term.cyan,
@@ -318,11 +317,11 @@ internal fun ImportScreen(model: MainViewModel, playback: PlaybackState) {
                 TermButton("Отменить", model.mobile::cancelImport)
             }
         }
-        state.error?.let { TermText(it, Term.yellow, fontSize = 13, maxLines = 3) }
+        state.error?.let { TermText(it, Term.yellow, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontSize = 13, maxLines = 3) }
         if (state.tracks.isNotEmpty() || state.missing > 0) {
             Column(
                 Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TermText(
                     "Найдено ${state.tracks.size} · пропущено ${state.missing}",
@@ -338,7 +337,6 @@ internal fun ImportScreen(model: MainViewModel, playback: PlaybackState) {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.padding(top = 2.dp))
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 itemsIndexed(state.tracks) { index, track ->
                     val playing = playback.current?.let { it.uri == track.uri } == true
