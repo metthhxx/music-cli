@@ -50,6 +50,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         if (rate > 0 && rate != analyzerRate) {
             analyzerRate = rate
             analyzer = FftAnalyzer(rate)
+            analyzer?.reset()
             lastFftNanos = 0L
         }
         return inputAudioFormat
@@ -59,6 +60,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         count = 0
         skip = 0
         lastFftNanos = 0L
+        analyzer?.reset()
         val rate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: return
         coefficients = DoubleArray(24) { band ->
             val frequency = 90 * Math.pow(6300.0 / 90, band / 23.0)
@@ -72,7 +74,7 @@ internal class SpectrumAudioProcessor : BaseAudioProcessor() {
         val prev = lastFftNanos
         lastFftNanos = now
         if (prev == 0L) {
-            if (active) AudioSpectrum.publishSnapshot(fft.update(0.016, true))
+            AudioSpectrum.publishSnapshot(fft.update(0.016, active))
             return
         }
         val dt = ((now - prev) / 1_000_000_000.0).coerceIn(0.0, 0.25)
