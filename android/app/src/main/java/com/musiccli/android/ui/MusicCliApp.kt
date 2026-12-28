@@ -144,6 +144,8 @@ internal fun MusicCliApp(
                 "v" to "обложка",
                 "g" to "палитра",
                 "e" to "визуализатор",
+                "z" to "перемешивание",
+                "r" to "повтор",
                 "?" to "справка",
                 "o" to "настройки",
             )
@@ -159,6 +161,8 @@ internal fun MusicCliApp(
                     "v" -> model.mobile.setArtCoverMode(preferences.artCoverMode.next())
                     "g" -> model.mobile.setGlyphPalette(preferences.glyphPalette.next())
                     "e" -> model.mobile.setVisualizer(preferences.visualizer.next())
+                    "z" -> model.player.toggleShuffle()
+                    "r" -> model.player.toggleRepeat()
                     "?" -> helpOpen = true
                     "o" -> model.selectTab(if (tab == UiTab.Settings) UiTab.Local else UiTab.Settings)
                 }
