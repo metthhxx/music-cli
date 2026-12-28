@@ -685,7 +685,7 @@ fun TermSeekBar(
     val r = ratio.coerceIn(0f, 1f)
     Box(
         modifier
-            .defaultMinSize(minHeight = 44.dp)
+            .height(44.dp)
             .pointerInput(enabled, onSeek) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
