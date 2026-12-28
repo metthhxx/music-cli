@@ -6,6 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+
+/** Corner radii from docs/opencode-style.md: chips 3dp, buttons/inputs 5dp, dialogs 8dp. */
+object TermRadius {
+    val sm = 3.dp
+    val md = 5.dp
+    val lg = 8.dp
+}
 
 /** Full terminal palette; every UI color comes from here. */
 data class TermPalette(
@@ -55,56 +64,72 @@ data class TermPalette(
     val ytmBadgeBg: Color,
     val ymNoLogin: Color,
     val scDur: Color,
+    val surface: Color,
+    val surfaceHover: Color,
+    val primaryBtn: Color,
+    val onPrimary: Color,
+    val onAccent: Color,
+    val chipBg: Color,
+    val divider: Color,
+    val borderStrong: Color,
 )
 
-/** Terminal palette from docs/ui-redesign-plan.md and docs/cli-render-spec.md. */
+/** Dark palette from docs/opencode-style.md (opencode.ai). */
 val TerminalPalette = TermPalette(
-    bg = Color(0xFF0B0F14),
-    bgSelected = Color(0xFF1C222E),
-    sep = Color(0xFF2A2E38),
-    text = Color(0xFFBEC6D4),
-    muted = Color(0xFF96A1B5),
-    dim = Color(0xFF6E7686),
-    far = Color(0xFF444A58),
-    key = Color(0xFFBEC6D4),
-    keyDim = Color(0xFF646C7A),
-    cyan = Color(0xFF5CE1E6),
-    yellow = Color(0xFFFFD75F),
-    green = Color(0xFF58F5A6),
-    lightRed = Color(0xFFFF7D7D),
-    lightBlue = Color(0xFF7AA8FF),
-    border = Color(0xFF7387A0),
-    badge = Color(0xFF6E829B),
+    bg = Color(0xFF0C0C0C),
+    bgSelected = Color(0xFF1A1A1A),
+    sep = Color(0xFF2E2E2E),
+    text = Color(0xFFFAFAFA),
+    muted = Color(0xFFAEAEAE),
+    dim = Color(0xFF8F8F8F),
+    far = Color(0xFF6A6A6A),
+    key = Color(0xFFFAFAFA),
+    keyDim = Color(0xFF6A6A6A),
+    cyan = Color(0xFF6B8FFF),
+    yellow = Color(0xFFFF9F0A),
+    green = Color(0xFF30D158),
+    lightRed = Color(0xFFFF453A),
+    lightBlue = Color(0xFF6B8FFF),
+    border = Color(0xFF2E2E2E),
+    badge = Color(0xFF8F8F8F),
     ytmAccent = Color(0xFFFF7D8B),
     scAccent = Color(0xFFFF8232),
     scGuest = Color(0xFFFFA05A),
     vkBlue = Color(0xFF4A9EFF),
-    progressFill = Color.White,
-    progressKnob = Color(0xFF5CE1E6),
-    progressRest = Color(0xFF373E4C),
-    timeText = Color(0xFF7D8798),
-    artist = Color(0xFF8791A5),
-    transport = Color(0xFFB9C3D2),
-    auxDim = Color(0xFF555C6C),
-    karaokeSung = Color(0xFFD7DEEC),
-    karaokeAhead = Color(0xFF919BAF),
-    karaokeNear = Color(0xFF6E7686),
-    karaokeFar = Color(0xFF444A58),
-    towerPeak = Color(0xFFEBF2FF),
-    settingsBorder = Color(0xFF7387A0),
-    shelfBg = Color(0xFF1F2533),
-    dialogBorder = Color(0xFF536A7F),
-    settingsHover = Color(0xFF273141),
-    helpBorder = Color(0xFF6E7684),
-    rowRight = Color(0xFF5A6272),
-    rowRightSelected = Color(0xFF7D8CA5),
-    radioRight = Color(0xFF8291AA),
-    playerMode = Color(0xFF8791A3),
-    sidePrev = Color(0xFF697282),
-    vkDim = Color(0xFF5A606E),
+    progressFill = Color(0xFFFAFAFA),
+    progressKnob = Color(0xFF6B8FFF),
+    progressRest = Color(0xFF2E2E2E),
+    timeText = Color(0xFF8F8F8F),
+    artist = Color(0xFFAEAEAE),
+    transport = Color(0xFFFAFAFA),
+    auxDim = Color(0xFF6A6A6A),
+    karaokeSung = Color(0xFFFAFAFA),
+    karaokeAhead = Color(0xFFAEAEAE),
+    karaokeNear = Color(0xFF8F8F8F),
+    karaokeFar = Color(0xFF6A6A6A),
+    towerPeak = Color(0xFFFAFAFA),
+    settingsBorder = Color(0xFF2E2E2E),
+    shelfBg = Color(0xFF161616),
+    dialogBorder = Color(0xFF2E2E2E),
+    settingsHover = Color(0xFF1A1A1A),
+    helpBorder = Color(0xFF2E2E2E),
+    rowRight = Color(0xFF6A6A6A),
+    rowRightSelected = Color(0xFF8F8F8F),
+    radioRight = Color(0xFF8F8F8F),
+    playerMode = Color(0xFFAEAEAE),
+    sidePrev = Color(0xFF6A6A6A),
+    vkDim = Color(0xFF6A6A6A),
     ytmBadgeBg = Color(0xFF412232),
-    ymNoLogin = Color(0xFFB48C5A),
-    scDur = Color(0xFF788294),
+    ymNoLogin = Color(0xFFFF9F0A),
+    scDur = Color(0xFF8F8F8F),
+    surface = Color(0xFF161616),
+    surfaceHover = Color(0xFF242424),
+    primaryBtn = Color(0xFF007AFF),
+    onPrimary = Color(0xFFFFFFFF),
+    onAccent = Color(0xFF0C0C0C),
+    chipBg = Color(0x2E6B8FFF),
+    divider = Color(0x1AFFFFFF),
+    borderStrong = Color(0xFF4B4B4B),
 )
 
 /** Maps a Material 3 dynamic color scheme into the terminal palette. */
@@ -163,6 +188,14 @@ fun dynamicTermPalette(scheme: ColorScheme): TermPalette {
         ytmBadgeBg = lerp(bg, TerminalPalette.ytmAccent, 0.25f),
         ymNoLogin = lerp(scheme.tertiary, bg, 0.25f),
         scDur = lerp(muted, bg, 0.30f),
+        surface = lerp(bg, text, 0.08f),
+        surfaceHover = lerp(bg, text, 0.16f),
+        primaryBtn = primary,
+        onPrimary = scheme.onPrimary,
+        onAccent = if (primary.luminance() > 0.45f) Color(0xFF0C0C0C) else scheme.onPrimary,
+        chipBg = primary.copy(alpha = 0.18f),
+        divider = text.copy(alpha = 0.10f),
+        borderStrong = lerp(muted, bg, 0.08f),
     )
 }
 
@@ -218,4 +251,12 @@ object Term {
     val ytmBadgeBg: Color get() = current.ytmBadgeBg
     val ymNoLogin: Color get() = current.ymNoLogin
     val scDur: Color get() = current.scDur
+    val surface: Color get() = current.surface
+    val surfaceHover: Color get() = current.surfaceHover
+    val primaryBtn: Color get() = current.primaryBtn
+    val onPrimary: Color get() = current.onPrimary
+    val onAccent: Color get() = current.onAccent
+    val chipBg: Color get() = current.chipBg
+    val divider: Color get() = current.divider
+    val borderStrong: Color get() = current.borderStrong
 }
