@@ -179,11 +179,23 @@ internal class SoundCloudClient(
     override fun search(query: String): List<SourceTrack> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
+        if (isSoundCloudUrl(q)) return resolveUrlTracks(q)
         val value = getJson(
             "/search/tracks",
             listOf("q" to q, "limit" to SEARCH_LIMIT.toString(), "linked_partitioning" to "1"),
         )
         return collectionTracks(value)
+    }
+
+    internal fun resolveUrlTracks(url: String): List<SourceTrack> {
+        val value = getJson("/resolve", listOf("url" to url), auth = credential() != null)
+        return parseResolved(value)
+    }
+
+    internal fun parseResolved(value: JSONObject): List<SourceTrack> = when (value.value("kind")) {
+        "track" -> listOfNotNull(parseTrack(value))
+        "playlist" -> extractPlaylistTracks(value)
+        else -> throw SourceException("По этой ссылке SoundCloud не найдены треки.")
     }
 
     override fun collection(): List<SourceTrack> {
@@ -204,7 +216,7 @@ internal class SoundCloudClient(
             tracks += parseLikeTracks(value)
             href = nextHref(value) ?: break
         }
-        return tracks
+        return dedupeTracks(tracks)
     }
 
     override fun playlists(): List<SourcePlaylist> {
@@ -399,6 +411,18 @@ internal class SoundCloudClient(
             return (own + liked).filter { seen.add(it.id) }
         }
 
+        fun dedupeTracks(tracks: List<SourceTrack>): List<SourceTrack> {
+            val seen = HashSet<String>()
+            return tracks.filter { seen.add(it.id) }
+        }
+
+        private val SOUNDCLOUD_HOSTS = setOf("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com")
+
+        fun isSoundCloudUrl(value: String): Boolean {
+            val url = value.toHttpUrlOrNull() ?: return false
+            return url.scheme in setOf("http", "https") && url.host in SOUNDCLOUD_HOSTS
+        }
+
         fun parseLikeTracks(value: JSONObject?): List<SourceTrack> =
             value?.optJSONArray("collection").objects()
                 .mapNotNull { entry -> entry.optJSONObject("track")?.let(::parseTrack) }
@@ -469,7 +493,7 @@ internal class SoundCloudClient(
                 }
             }
             collect(root, 7)
-            return out
+            return dedupeTracks(out)
         }
 
         private fun mimeForExt(ext: String): String = when (ext) {
