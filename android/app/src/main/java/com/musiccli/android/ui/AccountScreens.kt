@@ -250,6 +250,7 @@ internal fun AccountDialog(
     var secret by remember(provider) { mutableStateOf("") }
     val browser = LocalUriHandler.current
     val isYouTube = provider == AccountProvider.YouTube
+    val busy = state.busy != null
     val progress = state.busy == provider
     val code = state.deviceCode
     val connected = provider in state.signedIn
@@ -271,7 +272,7 @@ internal fun AccountDialog(
     TermDialog(
         title = "Вход · ${provider.label}",
         onDismiss = {
-            if (state.deviceCode != null) mobile.cancelAccount()
+            mobile.cancelAccount()
             dismiss()
         },
         border = border,
@@ -300,8 +301,8 @@ internal fun AccountDialog(
                     fontSize = 12,
                     maxLines = 3,
                 )
-                TermField(id, { id = it }, "Client ID", enabled = !progress)
-                TermField(secret, { secret = it }, "Секрет клиента", enabled = !progress, password = true)
+                TermField(id, { id = it }, "Client ID", enabled = !busy)
+                TermField(secret, { secret = it }, "Секрет клиента", enabled = !busy, password = true)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -309,9 +310,9 @@ internal fun AccountDialog(
                     TermButton(
                         "Получить код",
                         { mobile.yandexDeviceLogin(id, secret, afterConnect) },
-                        enabled = !progress && id.isNotBlank() && secret.isNotBlank(),
+                        enabled = !busy && id.isNotBlank() && secret.isNotBlank(),
                     )
-                    TermButton("Вставить токен", { device = false }, enabled = !progress, color = Term.muted)
+                    TermButton("Вставить токен", { device = false }, enabled = !busy, color = Term.muted)
                 }
             } else {
                 val hint = when (provider) {
@@ -321,14 +322,14 @@ internal fun AccountDialog(
                     AccountProvider.Yandex -> "Вставь токен Яндекс OAuth с доступом к Музыке."
                 }
                 if (isYouTube) {
-                    TermButton("Открыть вход Google", { web = true }, enabled = !progress)
+                    TermButton("Открыть вход Google", { web = true }, enabled = !busy)
                 }
                 TermText(hint, Term.muted, fontSize = 12, maxLines = 3)
                 TermField(
                     value = credential,
                     onValueChange = { credential = it.take(24_000) },
                     label = if (isYouTube) "Cookie" else "Токен",
-                    enabled = !progress,
+                    enabled = !busy,
                     password = true,
                     placeholder = if (isYouTube) "заголовок Cookie" else "токен",
                 )
@@ -339,13 +340,13 @@ internal fun AccountDialog(
                     TermButton(
                         "Войти",
                         { mobile.signIn(provider, credential, afterConnect) },
-                        enabled = !progress && credential.isNotBlank(),
+                        enabled = !busy && credential.isNotBlank(),
                     )
                     if (provider == AccountProvider.Yandex) {
                         TermButton(
                             "Войти по коду устройства",
                             { device = true },
-                            enabled = !progress,
+                            enabled = !busy,
                             color = Term.muted,
                         )
                     }
@@ -375,7 +376,7 @@ internal fun AccountDialog(
                 TermButton(
                     if (isYouTube && !connected) "Гостевой режим" else "Закрыть",
                     {
-                        if (state.deviceCode != null) mobile.cancelAccount()
+                        mobile.cancelAccount()
                         dismiss()
                     },
                     color = Term.muted,
